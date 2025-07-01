@@ -239,27 +239,10 @@ npm run build         # Export production build
 - Regularly verify data integrity through Security Settings
 - Use strong, unique PINs
 
-## 🤝 Contributing
-
-Contributions are welcome! Please feel free to submit a Pull Request. For major changes, please open an issue first to discuss what you would like to change.
-
-### Development Guidelines
-
-1. Follow existing code style and conventions
-2. Add comments for complex logic
-3. Test on both iOS and Android
-4. Ensure security features work correctly
-5. Update documentation as needed
-
 ## 📄 License
 
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
 
-## 🔗 Links
-
-- [Security Documentation](SECURITY.md)
-- [Issue Tracker](https://github.com/your-username/cardApp/issues)
-- [Pull Requests](https://github.com/your-username/cardApp/pulls)
 
 ## 👤 Author
 
