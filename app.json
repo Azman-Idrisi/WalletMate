@@ -6,7 +6,6 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
-    "newArchEnabled": true,
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
@@ -28,11 +27,12 @@
       "permissions": [
         "android.permission.CAMERA",
         "android.permission.READ_EXTERNAL_STORAGE",
-        "android.permission.WRITE_EXTERNAL_STORAGE"
-      ]
+        "android.permission.RECORD_AUDIO"
+      ],
+      "package": "com.azman_idrisi.WalletMate"
     },
     "web": {
-      "favicon": "./assets/favicon.png",
+      "favicon": "./assets/icon.png",
       "bundler": "metro"
     },
     "plugins": [
@@ -42,7 +42,14 @@
           "photosPermission": "The app accesses your photos to let you select a profile picture.",
           "cameraPermission": "The app accesses your camera to let you take a profile picture."
         }
-      ]
-    ]
+      ],
+      "expo-local-authentication",
+      "expo-secure-store"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "d9190351-b04f-4bb4-9d14-88649d418cbd"
+      }
+    }
   }
 }

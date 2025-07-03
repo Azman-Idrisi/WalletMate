@@ -1,6 +1,6 @@
 import "react-native-get-random-values";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import * as Keychain from "react-native-keychain";
+import * as SecureStore from "expo-secure-store";
 import * as LocalAuthentication from "expo-local-authentication";
 import CryptoJS from "crypto-js";
 import { Platform } from "react-native";
@@ -25,7 +25,7 @@ class SecureStorage {
     this.cacheTimestamps = new Map(); // Track cache freshness
   }
 
-  // Check if keychain is supported on current platform
+  // Check if SecureStore is supported on current platform
   async checkKeychainSupport() {
     try {
       // Check if we're on a supported platform
@@ -34,22 +34,28 @@ class SecureStorage {
         return false;
       }
 
-      // Test if keychain is available and functional
-      if (Keychain && typeof Keychain.getInternetCredentials === "function") {
+      // Test if SecureStore is available and functional
+      if (SecureStore && typeof SecureStore.getItemAsync === "function") {
         try {
-          // Try a simple operation to verify keychain is working
-          await Keychain.getSupportedBiometryType();
+          // Try a simple operation to verify SecureStore is working
+          await SecureStore.isAvailableAsync();
           this.isKeychainSupported = true;
           return true;
-        } catch (keychainTestError) {
-          console.warn("Keychain test failed:", keychainTestError.message);
-          // Still try to use keychain for basic operations even if biometry fails
-          this.isKeychainSupported = true;
-          return true;
+        } catch (secureStoreTestError) {
+          console.warn(
+            "SecureStore test failed:",
+            secureStoreTestError.message
+          );
+          // Fallback to AsyncStorage if SecureStore fails
+          this.isKeychainSupported = false;
+          return false;
         }
       }
     } catch (error) {
-      console.warn("Keychain not supported on this platform:", error.message);
+      console.warn(
+        "SecureStore not supported on this platform:",
+        error.message
+      );
     }
 
     this.isKeychainSupported = false;
@@ -69,17 +75,37 @@ class SecureStorage {
       const combined = `${username}_${pin}_${APP_SALT}`;
 
       // Use PBKDF2 for key derivation with fewer iterations for better performance
-      const key = CryptoJS.PBKDF2(combined, APP_SALT, {
-        keySize: 256 / 32,
-        iterations: 1000, // Reduced from 10000 for better performance
-      }).toString();
+      try {
+        const key = CryptoJS.PBKDF2(combined, APP_SALT, {
+          keySize: 256 / 32,
+          iterations: 1000, // Reduced from 10000 for better performance
+        }).toString();
 
-      // Cache the key
-      this.userEncryptionKeys.set(cacheKey, key);
+        // Cache the key
+        this.userEncryptionKeys.set(cacheKey, key);
+        return key;
+      } catch (pbkdf2Error) {
+        console.warn(
+          "PBKDF2 failed, using SHA256 fallback:",
+          pbkdf2Error.message
+        );
 
-      return key;
+        // Fallback to multiple SHA256 rounds for better security
+        let key = CryptoJS.SHA256(`${username}_${pin}_${APP_SALT}`).toString();
+
+        // Apply multiple rounds of hashing for better security
+        for (let i = 0; i < 100; i++) {
+          key = CryptoJS.SHA256(key + APP_SALT).toString();
+        }
+
+        // Cache the key
+        this.userEncryptionKeys.set(cacheKey, key);
+        return key;
+      }
     } catch (error) {
-      // Fallback to SHA256
+      console.error("Key generation error:", error);
+
+      // Ultimate fallback to simple SHA256
       const fallbackKey = CryptoJS.SHA256(
         `${username}_${pin}_${APP_SALT}`
       ).toString();
@@ -98,14 +124,15 @@ class SecureStorage {
 
       if (this.isKeychainSupported) {
         try {
-          await Keychain.setInternetCredentials(
+          await SecureStore.setItemAsync(
             `${USER_PIN_PREFIX}${username}`,
-            username,
             hashedPin
           );
           return true;
         } catch (error) {
-          console.warn("Failed to store PIN in keychain, using AsyncStorage");
+          console.warn(
+            "Failed to store PIN in SecureStore, using AsyncStorage"
+          );
         }
       }
 
@@ -127,14 +154,13 @@ class SecureStorage {
 
       if (this.isKeychainSupported) {
         try {
-          const credentials = await Keychain.getInternetCredentials(
+          storedHashedPin = await SecureStore.getItemAsync(
             `${USER_PIN_PREFIX}${username}`
           );
-          if (credentials && credentials.password) {
-            storedHashedPin = credentials.password;
-          }
         } catch (error) {
-          console.warn("Failed to get PIN from keychain, trying AsyncStorage");
+          console.warn(
+            "Failed to get PIN from SecureStore, trying AsyncStorage"
+          );
         }
       }
 
@@ -160,14 +186,14 @@ class SecureStorage {
     try {
       if (this.isKeychainSupported) {
         try {
-          const credentials = await Keychain.getInternetCredentials(
+          const storedPin = await SecureStore.getItemAsync(
             `${USER_PIN_PREFIX}${username}`
           );
-          if (credentials && credentials.password) {
+          if (storedPin) {
             return true;
           }
         } catch (error) {
-          console.warn("Error checking keychain for user");
+          console.warn("Error checking SecureStore for user");
         }
       }
 
@@ -187,20 +213,20 @@ class SecureStorage {
       await this.checkKeychainSupport();
 
       if (this.isKeychainSupported) {
-        // Try to retrieve existing encryption key from keychain
+        // Try to retrieve existing encryption key from SecureStore
         try {
-          const credentials = await Keychain.getInternetCredentials(
+          const storedKey = await SecureStore.getItemAsync(
             ENCRYPTION_KEY_SERVICE
           );
 
-          if (credentials && credentials.password) {
-            this.encryptionKey = credentials.password;
+          if (storedKey) {
+            this.encryptionKey = storedKey;
             return true;
           }
-        } catch (keychainError) {
+        } catch (secureStoreError) {
           console.warn(
-            "Failed to access keychain, falling back to AsyncStorage:",
-            keychainError.message
+            "Failed to access SecureStore, falling back to AsyncStorage:",
+            secureStoreError.message
           );
           this.isKeychainSupported = false;
         }
@@ -215,18 +241,17 @@ class SecureStorage {
         // Generate new encryption key
         this.encryptionKey = this.generateEncryptionKey();
 
-        // Try to store in keychain first, then fallback to AsyncStorage
+        // Try to store in SecureStore first, then fallback to AsyncStorage
         if (this.isKeychainSupported) {
           try {
-            await Keychain.setInternetCredentials(
+            await SecureStore.setItemAsync(
               ENCRYPTION_KEY_SERVICE,
-              "encryptionKey",
               this.encryptionKey
             );
-          } catch (keychainError) {
+          } catch (secureStoreError) {
             console.warn(
-              "Failed to store in keychain, using AsyncStorage:",
-              keychainError.message
+              "Failed to store in SecureStore, using AsyncStorage:",
+              secureStoreError.message
             );
             await AsyncStorage.setItem(
               FALLBACK_KEY_STORAGE,
@@ -312,15 +337,42 @@ class SecureStorage {
         checksum: CryptoJS.SHA256(dataString).toString(),
       };
 
+      const payloadString = JSON.stringify(payload);
+
+      // Ensure consistent encoding by explicitly converting to UTF-8
+      const utf8PayloadString = CryptoJS.enc.Utf8.parse(payloadString);
       const encrypted = CryptoJS.AES.encrypt(
-        JSON.stringify(payload),
+        utf8PayloadString,
         userKey
       ).toString();
 
       return encrypted;
     } catch (error) {
       console.error("Error encrypting with user key:", error);
-      throw error;
+
+      // Fallback to simple encryption without UTF-8 parsing
+      try {
+        console.warn("Trying fallback encryption method");
+        const userKey = this.generateUserEncryptionKey(username, pin);
+        const dataString = JSON.stringify(data);
+
+        // Simple payload without complex encoding
+        const payload = {
+          data: dataString,
+          timestamp: Date.now(),
+          checksum: CryptoJS.SHA256(dataString).toString(),
+        };
+
+        const encrypted = CryptoJS.AES.encrypt(
+          JSON.stringify(payload),
+          userKey
+        ).toString();
+
+        return encrypted;
+      } catch (fallbackError) {
+        console.error("Fallback encryption also failed:", fallbackError);
+        throw error;
+      }
     }
   }
 
@@ -328,28 +380,121 @@ class SecureStorage {
   decryptWithUserKey(encryptedData, username, pin) {
     try {
       const userKey = this.generateUserEncryptionKey(username, pin);
-      const decrypted = CryptoJS.AES.decrypt(encryptedData, userKey);
-      const decryptedString = decrypted.toString(CryptoJS.enc.Utf8);
 
-      if (!decryptedString) {
-        throw new Error(
-          "Failed to decrypt data - invalid PIN or corrupted data"
+      // Try primary decryption method
+      try {
+        const decrypted = CryptoJS.AES.decrypt(encryptedData, userKey);
+        const decryptedString = decrypted.toString(CryptoJS.enc.Utf8);
+
+        if (!decryptedString) {
+          throw new Error("Empty decrypted string");
+        }
+
+        const payload = JSON.parse(decryptedString);
+
+        // Verify data integrity
+        if (payload.checksum) {
+          const calculatedChecksum = CryptoJS.SHA256(payload.data).toString();
+          if (calculatedChecksum !== payload.checksum) {
+            throw new Error("Data integrity check failed");
+          }
+        }
+
+        return JSON.parse(payload.data);
+      } catch (utf8Error) {
+        console.warn(
+          "Primary decryption failed, trying alternative methods:",
+          utf8Error.message
         );
-      }
 
-      const payload = JSON.parse(decryptedString);
+        // Fallback 1: Try different encoding
+        try {
+          const decrypted = CryptoJS.AES.decrypt(encryptedData, userKey);
+          const decryptedBytes = decrypted.toString(CryptoJS.enc.Base64);
 
-      // Verify data integrity
-      if (payload.checksum) {
-        const calculatedChecksum = CryptoJS.SHA256(payload.data).toString();
-        if (calculatedChecksum !== payload.checksum) {
-          throw new Error("Data integrity check failed");
+          if (!decryptedBytes) {
+            throw new Error("No decrypted bytes");
+          }
+
+          // Convert base64 to string
+          let decryptedString;
+          if (typeof atob !== "undefined") {
+            decryptedString = atob(decryptedBytes);
+          } else {
+            decryptedString = Buffer.from(decryptedBytes, "base64").toString(
+              "utf8"
+            );
+          }
+
+          const payload = JSON.parse(decryptedString);
+
+          // Verify data integrity
+          if (payload.checksum) {
+            const calculatedChecksum = CryptoJS.SHA256(payload.data).toString();
+            if (calculatedChecksum !== payload.checksum) {
+              throw new Error("Data integrity check failed");
+            }
+          }
+
+          return JSON.parse(payload.data);
+        } catch (base64Error) {
+          console.warn("Base64 decryption failed:", base64Error.message);
+
+          // Fallback 2: Try raw word array to string conversion
+          try {
+            const decrypted = CryptoJS.AES.decrypt(encryptedData, userKey);
+
+            // Convert word array to hex, then to string
+            const hexString = decrypted.toString(CryptoJS.enc.Hex);
+            if (!hexString) {
+              throw new Error("No hex string");
+            }
+
+            // Convert hex to UTF-8 string
+            let decryptedString = "";
+            for (let i = 0; i < hexString.length; i += 2) {
+              const byte = parseInt(hexString.substr(i, 2), 16);
+              if (byte === 0) break; // Stop at null terminator
+              decryptedString += String.fromCharCode(byte);
+            }
+
+            if (!decryptedString) {
+              throw new Error("No decrypted string from hex");
+            }
+
+            const payload = JSON.parse(decryptedString);
+
+            // Verify data integrity
+            if (payload.checksum) {
+              const calculatedChecksum = CryptoJS.SHA256(
+                payload.data
+              ).toString();
+              if (calculatedChecksum !== payload.checksum) {
+                throw new Error("Data integrity check failed");
+              }
+            }
+
+            return JSON.parse(payload.data);
+          } catch (hexError) {
+            console.warn("Hex decryption failed:", hexError.message);
+            throw new Error(
+              "Failed to decrypt data - invalid PIN or corrupted data"
+            );
+          }
         }
       }
-
-      return JSON.parse(payload.data);
     } catch (error) {
       console.error("Error decrypting with user key:", error);
+
+      // If it's a PIN validation error, throw a more specific error
+      if (
+        error.message.includes("invalid PIN") ||
+        error.message.includes("corrupted data") ||
+        error.message.includes("Malformed UTF-8")
+      ) {
+        throw new Error("Invalid PIN for this backup");
+      }
+
       throw error;
     }
   }
@@ -609,14 +754,12 @@ class SecureStorage {
       // Clear cards
       await this.clearCards(username);
 
-      // Clear PIN from keychain
+      // Clear PIN from SecureStore
       if (this.isKeychainSupported) {
         try {
-          await Keychain.resetInternetCredentials(
-            `${USER_PIN_PREFIX}${username}`
-          );
+          await SecureStore.deleteItemAsync(`${USER_PIN_PREFIX}${username}`);
         } catch (error) {
-          console.warn("Error clearing PIN from keychain");
+          console.warn("Error clearing PIN from SecureStore");
         }
       }
 
@@ -633,7 +776,7 @@ class SecureStorage {
       // (This allows the app to restart fresh)
       try {
         if (this.isKeychainSupported) {
-          await Keychain.resetInternetCredentials(ENCRYPTION_KEY_SERVICE);
+          await SecureStore.deleteItemAsync(ENCRYPTION_KEY_SERVICE);
         }
         await AsyncStorage.removeItem(FALLBACK_KEY_STORAGE);
         this.encryptionKey = null;
@@ -698,6 +841,303 @@ class SecureStorage {
     }
   }
 
+  // Create encrypted backup that can be restored later (legacy method)
+  async createEncryptedBackup(username, pin, backupData) {
+    try {
+      // Add integrity check and version info
+      const backupPayload = {
+        ...backupData,
+        integrity: CryptoJS.SHA256(JSON.stringify(backupData.cards)).toString(),
+        appVersion: "1.0.0",
+      };
+
+      // Encrypt with user-specific key
+      const encrypted = this.encryptWithUserKey(backupPayload, username, pin);
+
+      // Wrap in a backup container
+      const backupContainer = {
+        isCardAppBackup: true,
+        version: "1.0",
+        encrypted: encrypted,
+      };
+
+      return JSON.stringify(backupContainer);
+    } catch (error) {
+      console.error("Error creating encrypted backup:", error);
+      throw new Error("Failed to create backup");
+    }
+  }
+
+  // Create portable backup that can be imported by any user (no username/PIN dependency)
+  async createPortableBackup(backupData) {
+    try {
+      console.log("Creating portable backup...");
+
+      // Add integrity check and version info
+      const backupPayload = {
+        ...backupData,
+        integrity: CryptoJS.SHA256(JSON.stringify(backupData.cards)).toString(),
+        appVersion: "2.0.0", // Version 2.0 for portable backups
+        isPortable: true,
+      };
+
+      // Create portable backup container (no encryption needed)
+      const backupContainer = {
+        isCardAppBackup: true,
+        version: "2.0",
+        isPortable: true,
+        data: backupPayload,
+      };
+
+      console.log(
+        `Portable backup created with ${backupData.cards.length} cards`
+      );
+      return JSON.stringify(backupContainer, null, 2); // Pretty formatted for readability
+    } catch (error) {
+      console.error("Error creating portable backup:", error);
+      throw new Error("Failed to create portable backup");
+    }
+  }
+
+  // Restore data from encrypted backup
+  async restoreFromBackup(username, pin, backupContent) {
+    try {
+      console.log("Starting backup restoration process...");
+
+      // Parse the backup file with better error handling
+      let backupContainer;
+      try {
+        backupContainer = JSON.parse(backupContent);
+      } catch (parseError) {
+        console.error("Failed to parse backup file:", parseError);
+        throw new Error("Invalid backup file format - not valid JSON");
+      }
+
+      // Verify it's a valid CardApp backup
+      if (!backupContainer.isCardAppBackup) {
+        console.error("Backup container missing isCardAppBackup flag");
+        throw new Error("This is not a valid CardApp backup file");
+      }
+
+      // Check version compatibility
+      if (!backupContainer.version || backupContainer.version !== "1.0") {
+        console.error("Unsupported backup version:", backupContainer.version);
+        throw new Error(
+          "Unsupported backup version - please use a compatible backup file"
+        );
+      }
+
+      if (!backupContainer.encrypted) {
+        throw new Error("Backup file missing encrypted data");
+      }
+
+      console.log("Backup file validation passed, attempting decryption...");
+
+      // Decrypt the backup data with enhanced error handling
+      let decryptedData;
+      try {
+        decryptedData = this.decryptWithUserKey(
+          backupContainer.encrypted,
+          username,
+          pin
+        );
+      } catch (decryptionError) {
+        console.error("Decryption failed:", decryptionError);
+
+        if (
+          decryptionError.message.includes("Invalid PIN") ||
+          decryptionError.message.includes("Malformed UTF-8") ||
+          decryptionError.message.includes("corrupted data")
+        ) {
+          throw new Error(
+            "Invalid PIN for this backup or corrupted backup file"
+          );
+        }
+
+        throw new Error(`Failed to decrypt backup: ${decryptionError.message}`);
+      }
+
+      if (!decryptedData) {
+        throw new Error("Decryption returned empty data");
+      }
+
+      console.log("Backup decrypted successfully, verifying data integrity...");
+
+      // Verify integrity if available
+      if (decryptedData.integrity && decryptedData.cards) {
+        try {
+          const currentIntegrity = CryptoJS.SHA256(
+            JSON.stringify(decryptedData.cards)
+          ).toString();
+          if (currentIntegrity !== decryptedData.integrity) {
+            console.error("Integrity check failed - checksums don't match");
+            throw new Error(
+              "Backup integrity check failed - data may be corrupted"
+            );
+          }
+          console.log("Integrity check passed");
+        } catch (integrityError) {
+          console.error("Error during integrity check:", integrityError);
+          throw new Error("Failed to verify backup integrity");
+        }
+      }
+
+      // Validate cards data structure
+      if (!decryptedData.cards || !Array.isArray(decryptedData.cards)) {
+        console.error(
+          "Invalid cards data structure:",
+          typeof decryptedData.cards
+        );
+        throw new Error(
+          "Invalid cards data in backup - expected array of cards"
+        );
+      }
+
+      console.log(
+        `Successfully restored ${decryptedData.cards.length} cards from backup`
+      );
+
+      return {
+        cards: decryptedData.cards,
+        metadata: {
+          username: decryptedData.username || "Unknown",
+          exportDate: decryptedData.exportDate || new Date().toISOString(),
+          cardsCount: decryptedData.cardsCount || decryptedData.cards.length,
+          appVersion: decryptedData.appVersion || "Unknown",
+        },
+      };
+    } catch (error) {
+      console.error("Error restoring from backup:", error);
+
+      // Provide more specific error messages
+      if (
+        error.message.includes("Invalid PIN") ||
+        error.message.includes("corrupted backup")
+      ) {
+        throw new Error(
+          "Invalid PIN for this backup or the backup file is corrupted"
+        );
+      } else if (error.message.includes("not valid JSON")) {
+        throw new Error("The selected file is not a valid backup file");
+      } else if (error.message.includes("not a valid CardApp backup")) {
+        throw new Error("This file was not created by CardApp");
+      } else if (error.message.includes("Unsupported backup version")) {
+        throw new Error(
+          "This backup was created with an incompatible version of CardApp"
+        );
+      }
+
+      throw new Error(`Failed to restore backup: ${error.message}`);
+    }
+  }
+
+  // Restore data from portable backup (user-agnostic)
+  async restoreFromPortableBackup(backupContent) {
+    try {
+      console.log("Starting portable backup restoration process...");
+
+      // Parse the backup file with better error handling
+      let backupContainer;
+      try {
+        backupContainer = JSON.parse(backupContent);
+      } catch (parseError) {
+        console.error("Failed to parse backup file:", parseError);
+        throw new Error("Invalid backup file format - not valid JSON");
+      }
+
+      // Verify it's a valid CardApp backup
+      if (!backupContainer.isCardAppBackup) {
+        console.error("Backup container missing isCardAppBackup flag");
+        throw new Error("This is not a valid CardApp backup file");
+      }
+
+      // Check if it's a legacy backup (requires PIN)
+      if (backupContainer.version === "1.0" && !backupContainer.isPortable) {
+        console.error("Legacy backup detected - requires original PIN");
+        throw new Error(
+          "This is a legacy backup that requires the original PIN. Please use a newer backup format."
+        );
+      }
+
+      // Handle portable backups (version 2.0)
+      if (backupContainer.version === "2.0" && backupContainer.isPortable) {
+        console.log("Processing portable backup...");
+
+        const backupData = backupContainer.data;
+
+        if (!backupData) {
+          throw new Error("Backup file missing data");
+        }
+
+        // Verify integrity if available
+        if (backupData.integrity && backupData.cards) {
+          try {
+            const currentIntegrity = CryptoJS.SHA256(
+              JSON.stringify(backupData.cards)
+            ).toString();
+            if (currentIntegrity !== backupData.integrity) {
+              console.error("Integrity check failed - checksums don't match");
+              throw new Error(
+                "Backup integrity check failed - data may be corrupted"
+              );
+            }
+            console.log("Integrity check passed");
+          } catch (integrityError) {
+            console.error("Error during integrity check:", integrityError);
+            throw new Error("Failed to verify backup integrity");
+          }
+        }
+
+        // Validate cards data structure
+        if (!backupData.cards || !Array.isArray(backupData.cards)) {
+          console.error(
+            "Invalid cards data structure:",
+            typeof backupData.cards
+          );
+          throw new Error(
+            "Invalid cards data in backup - expected array of cards"
+          );
+        }
+
+        console.log(
+          `Successfully restored ${backupData.cards.length} cards from portable backup`
+        );
+
+        return {
+          cards: backupData.cards,
+          metadata: {
+            exportDate: backupData.exportDate || new Date().toISOString(),
+            cardsCount: backupData.cardsCount || backupData.cards.length,
+            appVersion: backupData.appVersion || "2.0.0",
+            isPortable: true,
+          },
+        };
+      }
+
+      // If we get here, it's an unsupported version
+      throw new Error(`Unsupported backup version: ${backupContainer.version}`);
+    } catch (error) {
+      console.error("Error restoring from portable backup:", error);
+
+      // Provide more specific error messages
+      if (error.message.includes("legacy backup")) {
+        throw new Error(
+          "This backup requires the original PIN and cannot be imported to a new account"
+        );
+      } else if (error.message.includes("not valid JSON")) {
+        throw new Error("The selected file is not a valid backup file");
+      } else if (error.message.includes("not a valid CardApp backup")) {
+        throw new Error("This file was not created by CardApp");
+      } else if (error.message.includes("Unsupported backup version")) {
+        throw new Error(
+          "This backup was created with an incompatible version of CardApp"
+        );
+      }
+
+      throw new Error(`Failed to restore backup: ${error.message}`);
+    }
+  }
+
   // Migrate from fallback storage to keychain when available
   async migrateToKeychain() {
     try {
@@ -711,10 +1151,9 @@ class SecureStorage {
         const fallbackKey = await AsyncStorage.getItem(FALLBACK_KEY_STORAGE);
 
         if (fallbackKey && fallbackKey === this.encryptionKey) {
-          // Store in keychain
-          await Keychain.setInternetCredentials(
+          // Store in SecureStore
+          await SecureStore.setItemAsync(
             ENCRYPTION_KEY_SERVICE,
-            "encryptionKey",
             this.encryptionKey
           );
 
@@ -831,24 +1270,17 @@ class SecureStorage {
       // Store username for biometric authentication
       await AsyncStorage.setItem(BIOMETRIC_USERNAME_KEY, username);
 
-      // Store PIN encrypted with a biometric-specific key in keychain
+      // Store PIN encrypted with a biometric-specific key in SecureStore
       if (this.isKeychainSupported) {
         try {
-          const biometricOptions = {
-            accessControl: Keychain.ACCESS_CONTROL.BIOMETRY_CURRENT_SET,
-            authenticationType: Keychain.AUTHENTICATION_TYPE.BIOMETRICS,
-          };
-
-          await Keychain.setInternetCredentials(
+          await SecureStore.setItemAsync(
             `${BIOMETRIC_ENABLED_PREFIX}${username}`,
-            username,
-            pin,
-            biometricOptions
+            pin
           );
-        } catch (keychainError) {
+        } catch (secureStoreError) {
           console.error(
-            "Error storing biometric credentials in keychain:",
-            keychainError
+            "Error storing biometric credentials in SecureStore:",
+            secureStoreError
           );
           // Fallback: Store encrypted PIN in AsyncStorage
           const encryptedPin = CryptoJS.AES.encrypt(
@@ -861,7 +1293,7 @@ class SecureStorage {
           );
         }
       } else {
-        // Fallback: Store encrypted PIN in AsyncStorage if keychain not supported
+        // Fallback: Store encrypted PIN in AsyncStorage if SecureStore not supported
         const encryptedPin = CryptoJS.AES.encrypt(
           pin,
           `${username}_${APP_SALT}`
@@ -940,18 +1372,18 @@ class SecureStorage {
       // Ensure keychain support is checked
       await this.checkKeychainSupport();
 
-      // Try to retrieve PIN from keychain first
+      // Try to retrieve PIN from SecureStore first
       if (this.isKeychainSupported) {
         try {
-          const credentials = await Keychain.getInternetCredentials(
+          const storedPin = await SecureStore.getItemAsync(
             `${BIOMETRIC_ENABLED_PREFIX}${username}`
           );
 
-          if (credentials && credentials.password) {
-            return credentials.password;
+          if (storedPin) {
+            return storedPin;
           }
         } catch (error) {
-          console.error("Error retrieving PIN from keychain:", error);
+          console.error("Error retrieving PIN from SecureStore:", error);
         }
       }
 
@@ -983,14 +1415,14 @@ class SecureStorage {
   // Disable biometric authentication for a user
   async disableBiometricAuth(username) {
     try {
-      // Remove biometric credentials from keychain
+      // Remove biometric credentials from SecureStore
       if (this.isKeychainSupported) {
         try {
-          await Keychain.resetInternetCredentials(
+          await SecureStore.deleteItemAsync(
             `${BIOMETRIC_ENABLED_PREFIX}${username}`
           );
         } catch (error) {
-          console.warn("Error removing biometric credentials from keychain");
+          console.warn("Error removing biometric credentials from SecureStore");
         }
       }
 
@@ -1070,16 +1502,16 @@ class SecureStorage {
         return { needsRepair: false, reason: "Biometric not enabled" };
       }
 
-      // Check if keychain data exists
-      let hasKeychainData = false;
+      // Check if SecureStore data exists
+      let hasSecureStoreData = false;
       if (this.isKeychainSupported) {
         try {
-          const credentials = await Keychain.getInternetCredentials(
+          const storedPin = await SecureStore.getItemAsync(
             `${BIOMETRIC_ENABLED_PREFIX}${username}`
           );
-          hasKeychainData = credentials && credentials.password;
+          hasSecureStoreData = !!storedPin;
         } catch (error) {
-          console.warn("Keychain data check failed:", error);
+          console.warn("SecureStore data check failed:", error);
         }
       }
 
@@ -1094,11 +1526,11 @@ class SecureStorage {
         console.warn("Backup data check failed:", error);
       }
 
-      if (!hasKeychainData && !hasBackupData) {
+      if (!hasSecureStoreData && !hasBackupData) {
         return {
           needsRepair: true,
           reason:
-            "No biometric data found in either keychain or backup storage",
+            "No biometric data found in either SecureStore or backup storage",
         };
       }
 

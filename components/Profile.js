@@ -15,6 +15,7 @@ import { BlurView } from "expo-blur";
 import * as ImagePicker from "expo-image-picker";
 import * as FileSystem from "expo-file-system";
 import * as Sharing from "expo-sharing";
+import * as DocumentPicker from "expo-document-picker";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import SecureStorage from "../utils/SecureStorage";
 
@@ -35,6 +36,28 @@ const ExportIcon = (props) => {
         d="M31.436,34.466H3.564A3.317,3.317,0,0,1,.25,31.153V22.415a1.25,1.25,0,0,1,2.5,0v8.738
        a.815.815,0,0,0,.814.813H31.436a.815.815,0,0,0,.814-.813V22.415a1.25,1.25,0,0,1,2.5,0v8.738
        A3.317,3.317,0,0,1,31.436,34.466Z"
+      />
+    </Svg>
+  );
+};
+
+const ImportIcon = (props) => {
+  return (
+    <Svg
+      width={25}
+      height={25}
+      viewBox="0 0 35 35"
+      fill={props.fill || "#000000"}
+    >
+      <Path d="M17.5,11.9a1.25,1.25,0,0,1,1.25,1.25V31.846a1.25,1.25,0,0,1-2.5,0V13.152A1.25,1.25,0,0,1,17.5,11.9Z" />
+      <Path
+        d="M25.629,23.837a1.251,1.251,0,0,1,.884,2.134l-6.751,6.751a3.2,3.2,0,0,1-4.524,0l-6.752-6.751
+       A1.25,1.25,0,0,1,10.254,24.2L17,30.954a.7.7,0,0,0,.99,0L24.746,24.2A1.243,1.243,0,0,1,25.629,23.837Z"
+      />
+      <Path
+        d="M31.436,10.466H3.564A3.317,3.317,0,0,1,.25,7.153V.415a1.25,1.25,0,0,1,2.5,0v6.738
+       a.815.815,0,0,0,.814.813H31.436a.815.815,0,0,0,.814-.813V.415a1.25,1.25,0,0,1,2.5,0v6.738
+       A3.317,3.317,0,0,1,31.436,10.466Z"
       />
     </Svg>
   );
@@ -68,6 +91,8 @@ const Profile = ({ navigation, route }) => {
     isSupported: false,
     isEnabled: false,
   });
+  const [selectedBackupContent, setSelectedBackupContent] = useState(null);
+  const [isImporting, setIsImporting] = useState(false);
 
   // Load profile data on component mount
   useEffect(() => {
@@ -200,7 +225,97 @@ const Profile = ({ navigation, route }) => {
     }
   };
 
-  const authenticateForExport = async () => {
+  const handleImportData = async () => {
+    try {
+      // Check if user PIN is available
+      if (!userPin) {
+        Alert.alert(
+          "Authentication Required",
+          "Please login again to import backup data.",
+          [
+            {
+              text: "OK",
+              onPress: () => navigation.navigate("Login"),
+            },
+          ]
+        );
+        return;
+      }
+
+      // Pick backup file
+      const result = await DocumentPicker.getDocumentAsync({
+        type: ["application/json", "*/*"],
+        copyToCacheDirectory: false,
+      });
+
+      console.log("DocumentPicker result:", result);
+
+      // Check if user cancelled
+      if (result.canceled === true || result.type === "cancel") {
+        return;
+      }
+
+      // Handle both old and new DocumentPicker API formats
+      const selectedFile =
+        result.assets && result.assets[0] ? result.assets[0] : result;
+      const fileName = selectedFile.name || selectedFile.filename || "";
+      const fileUri = selectedFile.uri;
+
+      console.log("Selected file:", { fileName, fileUri });
+
+      // Check if we have a valid file
+      if (!fileUri) {
+        Alert.alert("Error", "No file was selected. Please try again.");
+        return;
+      }
+
+      // Check file extension - be more flexible with file validation
+      if (fileName && !fileName.toLowerCase().endsWith(".json")) {
+        Alert.alert(
+          "Invalid File Type",
+          "Please select a valid CardApp backup file (.json). If your file is correct but has a different extension, try renaming it to end with .json"
+        );
+        return;
+      }
+
+      // Read file content
+      const fileContent = await FileSystem.readAsStringAsync(fileUri);
+
+      // Basic validation of file content
+      if (!fileContent || fileContent.trim().length === 0) {
+        Alert.alert("Error", "The selected file appears to be empty.");
+        return;
+      }
+
+      // Try to parse as JSON to validate it's a valid backup file
+      try {
+        const parsedContent = JSON.parse(fileContent);
+        if (!parsedContent.isCardAppBackup) {
+          Alert.alert(
+            "Invalid Backup File",
+            "This doesn't appear to be a valid CardApp backup file. Please select the correct backup file."
+          );
+          return;
+        }
+      } catch (parseError) {
+        Alert.alert(
+          "Invalid File Format",
+          "The selected file is not a valid JSON backup file. Please select a proper CardApp backup file."
+        );
+        return;
+      }
+
+      // Show authentication modal for import
+      setSelectedBackupContent(fileContent);
+      setIsImporting(true);
+      setShowAuthModal(true);
+    } catch (error) {
+      console.error("Error selecting backup file:", error);
+      Alert.alert("Error", "Failed to select backup file. Please try again.");
+    }
+  };
+
+  const authenticateForOperation = async () => {
     setIsAuthenticating(true);
 
     try {
@@ -212,7 +327,11 @@ const Profile = ({ navigation, route }) => {
           if (authenticatedPin) {
             setShowAuthModal(false);
             setAuthPin("");
-            await performExport(authenticatedPin);
+            if (isImporting) {
+              await performImport(authenticatedPin);
+            } else {
+              await performExport(authenticatedPin);
+            }
             return;
           }
         } catch (biometricError) {
@@ -236,10 +355,14 @@ const Profile = ({ navigation, route }) => {
         return;
       }
 
-      // PIN is valid, proceed with export
+      // PIN is valid, proceed with operation
       setShowAuthModal(false);
       setAuthPin("");
-      await performExport(authPin);
+      if (isImporting) {
+        await performImport(authPin);
+      } else {
+        await performExport(authPin);
+      }
     } catch (error) {
       console.error("Authentication error:", error);
       Alert.alert("Error", "Authentication failed. Please try again.");
@@ -263,7 +386,11 @@ const Profile = ({ navigation, route }) => {
       if (authenticatedPin) {
         setShowAuthModal(false);
         setAuthPin("");
-        await performExport(authenticatedPin);
+        if (isImporting) {
+          await performImport(authenticatedPin);
+        } else {
+          await performExport(authenticatedPin);
+        }
       }
     } catch (error) {
       console.error("Biometric authentication failed:", error);
@@ -279,6 +406,7 @@ const Profile = ({ navigation, route }) => {
   const performExport = async (validatedPin) => {
     try {
       setIsLoading(true);
+      console.log("Starting backup export process...");
 
       // Get cards data for this user from encrypted storage
       const cards = await SecureStorage.loadCardsWithPin(
@@ -291,65 +419,218 @@ const Profile = ({ navigation, route }) => {
         return;
       }
 
-      // Create CSV content
-      const csvHeader = "Card Number,Name,Valid Thru,CVV,Brand\n";
-      const csvRows = cards
-        .map((card) => {
-          // Clean the card number (remove spaces)
-          const cleanCardNumber = card.cardNumber.replace(/\s/g, "");
-          // Mask the card number for security (show only last 4 digits)
-          const maskedCardNumber = `****-****-****-${cleanCardNumber.slice(-4)}`;
+      console.log(`Found ${cards.length} cards to export`);
 
-          const name = card.name || "";
-          const validThru = card.validThru || "";
-          const cvv = "***"; // Mask CVV for security
-          const brand = card.flag ? card.flag.name : "";
+      // Create user-agnostic backup data with metadata (no username/PIN dependency)
+      const backupData = {
+        version: "2.0", // Updated version for user-agnostic backups
+        exportDate: new Date().toISOString(),
+        cardsCount: cards.length,
+        cards: cards,
+        appName: "CardApp",
+      };
 
-          // Escape commas in data by wrapping in quotes
-          return `"${maskedCardNumber}","${name}","${validThru}","${cvv}","${brand}"`;
-        })
-        .join("\n");
+      // Create a user-agnostic backup (no username/PIN encryption)
+      console.log("Creating portable backup...");
+      const portableBackup =
+        await SecureStorage.createPortableBackup(backupData);
 
-      const csvContent = csvHeader + csvRows;
-
-      // Create filename with timestamp
+      // Create filename with timestamp (no username)
       const timestamp = new Date().toISOString().split("T")[0]; // YYYY-MM-DD format
-      const filename = `cards_export_${username}_${timestamp}.csv`;
+      const filename = `cardapp_backup_${timestamp}.json`;
 
-      // Create file path
-      const fileUri = FileSystem.documentDirectory + filename;
+      // Create temporary file in cache directory for sharing
+      const tempFileUri = FileSystem.cacheDirectory + filename;
+      console.log("Creating temporary backup file:", tempFileUri);
 
-      // Write CSV content to file
-      await FileSystem.writeAsStringAsync(fileUri, csvContent, {
+      // Write portable backup content to temporary file
+      await FileSystem.writeAsStringAsync(tempFileUri, portableBackup, {
         encoding: FileSystem.EncodingType.UTF8,
       });
 
-      // Check if sharing is available
+      // Verify file was created
+      const fileInfo = await FileSystem.getInfoAsync(tempFileUri);
+      console.log("Temporary file created successfully:", fileInfo);
+
+      // Check if sharing is available on this platform
       const isAvailable = await Sharing.isAvailableAsync();
 
       if (isAvailable) {
-        // Share/download the file
-        await Sharing.shareAsync(fileUri, {
-          mimeType: "text/csv",
-          dialogTitle: "Export Cards Data",
-          UTI: "public.comma-separated-values-text",
+        // Open share dialog to let user choose where to save
+        console.log("Opening share dialog...");
+        await Sharing.shareAsync(tempFileUri, {
+          mimeType: "application/json",
+          dialogTitle: "Save CardApp Backup",
+          UTI: "public.json",
         });
 
         Alert.alert(
-          "Export Successful",
-          `Your cards data has been exported as ${filename}. Check your downloads or share destination.`
+          "Backup Ready",
+          `Your backup file (${filename}) is ready to save. Choose your preferred location in the share dialog. This file contains all your card data and can be imported into any CardApp account. Keep this file secure!`
         );
       } else {
+        // Fallback: Save to app's document directory
+        console.log("Sharing not available, saving to app directory...");
+        const backupDir = FileSystem.documentDirectory + "WalletMate_Backups/";
+
+        // Create backup directory if it doesn't exist
+        const backupDirInfo = await FileSystem.getInfoAsync(backupDir);
+        if (!backupDirInfo.exists) {
+          await FileSystem.makeDirectoryAsync(backupDir, {
+            intermediates: true,
+          });
+        }
+
+        // Copy from temp to permanent location
+        const permanentFileUri = backupDir + filename;
+        await FileSystem.copyAsync({
+          from: tempFileUri,
+          to: permanentFileUri,
+        });
+
         Alert.alert(
-          "Export Complete",
-          `Your cards data has been saved as ${filename} in the app's document directory.`
+          "Backup Saved",
+          `Your backup has been saved as ${filename} in the app's WalletMate_Backups folder. This file contains all your card data and can be imported into any CardApp account. Keep this file secure!`
         );
       }
+
+      // Clean up temporary file
+      try {
+        await FileSystem.deleteAsync(tempFileUri, { idempotent: true });
+      } catch (cleanupError) {
+        console.log("Could not clean up temporary file:", cleanupError);
+      }
     } catch (error) {
-      console.error("Error exporting data:", error);
-      Alert.alert("Error", "Failed to export cards data. Please try again.");
+      console.error("Error creating backup:", error);
+      Alert.alert("Export Error", `Failed to create backup: ${error.message}`);
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const performImport = async (validatedPin) => {
+    try {
+      setIsLoading(true);
+
+      if (!selectedBackupContent) {
+        Alert.alert("Error", "No backup file selected.");
+        return;
+      }
+
+      // Restore data from backup (now user-agnostic)
+      const restoredData = await SecureStorage.restoreFromPortableBackup(
+        selectedBackupContent
+      );
+
+      if (!restoredData || !restoredData.cards) {
+        Alert.alert("Error", "Invalid backup file or failed to restore data.");
+        return;
+      }
+
+      // Get current cards to merge or replace
+      let currentCards = [];
+      try {
+        currentCards = await SecureStorage.loadCardsWithPin(
+          username,
+          validatedPin
+        );
+      } catch (error) {
+        console.log("No existing cards found, proceeding with restore");
+      }
+
+      // Show import options
+      Alert.alert(
+        "Import Options",
+        `Found ${restoredData.cards.length} card(s) in backup.\nHow would you like to import them?`,
+        [
+          {
+            text: "Cancel",
+            style: "cancel",
+          },
+          {
+            text: "Merge",
+            onPress: () =>
+              performMergeImport(
+                currentCards,
+                restoredData.cards,
+                validatedPin
+              ),
+          },
+          {
+            text: "Replace All",
+            style: "destructive",
+            onPress: () =>
+              performReplaceImport(restoredData.cards, validatedPin),
+          },
+        ]
+      );
+    } catch (error) {
+      console.error("Error importing backup:", error);
+
+      let errorMessage = "Failed to import backup. Please try again.";
+      if (error.message.includes("Invalid backup file")) {
+        errorMessage = "This is not a valid CardApp backup file.";
+      } else if (error.message.includes("Unsupported backup version")) {
+        errorMessage =
+          "This backup was created with an incompatible version of the app.";
+      } else if (error.message.includes("legacy backup")) {
+        errorMessage =
+          "This is a legacy backup that requires the original PIN. Please use a newer backup or contact support.";
+      }
+
+      Alert.alert("Import Failed", errorMessage);
+    } finally {
+      setIsLoading(false);
+      setSelectedBackupContent(null);
+      setIsImporting(false);
+    }
+  };
+
+  const performMergeImport = async (
+    currentCards,
+    backupCards,
+    validatedPin
+  ) => {
+    try {
+      // Create a map of existing cards by card number for deduplication
+      const existingCardNumbers = new Set(
+        currentCards.map((card) => card.cardNumber.replace(/\s/g, ""))
+      );
+
+      // Filter out duplicate cards from backup
+      const uniqueBackupCards = backupCards.filter((card) => {
+        const cleanCardNumber = card.cardNumber.replace(/\s/g, "");
+        return !existingCardNumbers.has(cleanCardNumber);
+      });
+
+      // Merge cards
+      const mergedCards = [...currentCards, ...uniqueBackupCards];
+
+      // Save merged cards
+      await SecureStorage.saveCardsWithPin(username, validatedPin, mergedCards);
+
+      Alert.alert(
+        "Import Successful",
+        `Successfully imported ${uniqueBackupCards.length} new card(s). ${backupCards.length - uniqueBackupCards.length} duplicate(s) were skipped.`
+      );
+    } catch (error) {
+      console.error("Error merging cards:", error);
+      Alert.alert("Error", "Failed to merge cards. Please try again.");
+    }
+  };
+
+  const performReplaceImport = async (backupCards, validatedPin) => {
+    try {
+      // Replace all cards with backup cards
+      await SecureStorage.saveCardsWithPin(username, validatedPin, backupCards);
+
+      Alert.alert(
+        "Import Successful",
+        `Successfully replaced all cards with ${backupCards.length} card(s) from backup.`
+      );
+    } catch (error) {
+      console.error("Error replacing cards:", error);
+      Alert.alert("Error", "Failed to replace cards. Please try again.");
     }
   };
 
@@ -431,7 +712,21 @@ const Profile = ({ navigation, route }) => {
             className="flex-1 text-lg font-poppins ml-2 text-[#b6ccd7]"
             style={{ height: 45, textAlignVertical: "center" }}
           >
-            Export Data
+            Export Backup
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          onPress={handleImportData}
+          className="flex-row items-center bg-[#3b3b3b] rounded-[15px] mb-3 px-3"
+          style={{ width: 285 }}
+        >
+          <ImportIcon fill="#b6ccd7" />
+          <Text
+            className="flex-1 text-lg font-poppins ml-2 text-[#b6ccd7]"
+            style={{ height: 45, textAlignVertical: "center" }}
+          >
+            Import Backup
           </Text>
         </TouchableOpacity>
 
@@ -501,6 +796,8 @@ const Profile = ({ navigation, route }) => {
         onRequestClose={() => {
           setShowAuthModal(false);
           setAuthPin("");
+          setSelectedBackupContent(null);
+          setIsImporting(false);
         }}
       >
         <View className="flex-1 justify-center items-center bg-black/50">
@@ -520,7 +817,9 @@ const Profile = ({ navigation, route }) => {
             </Text>
 
             <Text className="text-[#b6ccd7] text-center mb-6">
-              Please authenticate to export your cards data
+              {isImporting
+                ? "Please authenticate to import backup data"
+                : "Please authenticate to export your cards data"}
             </Text>
 
             {biometricInfo.isEnabled && (
@@ -564,6 +863,8 @@ const Profile = ({ navigation, route }) => {
                 onPress={() => {
                   setShowAuthModal(false);
                   setAuthPin("");
+                  setSelectedBackupContent(null);
+                  setIsImporting(false);
                 }}
                 disabled={isAuthenticating}
                 className="flex-1 bg-[#6c757d] rounded-[15px] py-3"
@@ -574,7 +875,7 @@ const Profile = ({ navigation, route }) => {
               </TouchableOpacity>
 
               <TouchableOpacity
-                onPress={authenticateForExport}
+                onPress={authenticateForOperation}
                 className={`flex-1 rounded-[15px] py-3 bg-[#007bff]`}
               >
                 {isAuthenticating ? (
