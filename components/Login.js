@@ -119,20 +119,15 @@ const LoginScreen = ({ navigation }) => {
   const [accountAlreadyExists, setAccountAlreadyExists] = useState(false);
   const [biometricUsername, setBiometricUsername] = useState(null);
   const [biometricEnabled, setBiometricEnabled] = useState(false);
+  const [focusedField, setFocusedField] = useState(null);
   const screenWidth = Dimensions.get("window").width;
 
-  // Track focus state for each input field
-  const [focusedField, setFocusedField] = useState(null);
-
-  // Check for existing account and biometric setup on component mount
   useEffect(() => {
     const checkExistingSetup = async () => {
       try {
-        // Check if any account has been created
         const accountExists = await SecureStorage.hasAccountBeenCreated();
         setAccountAlreadyExists(accountExists);
 
-        // Check for biometric username
         const savedBiometricUsername =
           await SecureStorage.getBiometricUsername();
         if (savedBiometricUsername) {
@@ -140,19 +135,16 @@ const LoginScreen = ({ navigation }) => {
           setUsername(savedBiometricUsername);
           setIsExistingUser(true);
 
-          // Check if biometric is enabled for this user
           const biometricEnabled = await SecureStorage.isBiometricEnabled(
             savedBiometricUsername
           );
 
           if (biometricEnabled) {
-            // Check if biometric setup is valid
             const setupCheck = await SecureStorage.checkAndRepairBiometricSetup(
               savedBiometricUsername
             );
             if (setupCheck.needsRepair) {
               console.warn("Biometric setup needs repair:", setupCheck.reason);
-              // Disable biometric for this session but don't remove the setting
               setBiometricEnabled(false);
             } else {
               setBiometricEnabled(true);
@@ -167,9 +159,15 @@ const LoginScreen = ({ navigation }) => {
     };
 
     checkExistingSetup();
-  }, []);
 
-  // Biometric login function
+    // Add focus listener to refresh state when returning to login screen
+    const unsubscribe = navigation.addListener("focus", () => {
+      checkExistingSetup();
+    });
+
+    return unsubscribe;
+  }, [navigation]);
+
   const handleBiometricLogin = async () => {
     if (!biometricUsername) {
       Alert.alert("Error", "No biometric username found");
@@ -180,8 +178,6 @@ const LoginScreen = ({ navigation }) => {
     try {
       const pin =
         await SecureStorage.authenticateWithBiometrics(biometricUsername);
-
-      // Successful biometric authentication
       navigation.navigate("Home", {
         username: biometricUsername,
         userPin: pin,
@@ -191,7 +187,6 @@ const LoginScreen = ({ navigation }) => {
 
       let errorMessage = "Please use your PIN to login";
 
-      // Provide more specific error messages based on the error
       if (error.message.includes("Could not retrieve authentication data")) {
         errorMessage =
           "Biometric data not found. Please re-enable biometric authentication in Security Settings or use your PIN to login.";
@@ -210,7 +205,6 @@ const LoginScreen = ({ navigation }) => {
     setIsLoading(false);
   };
 
-  // Check if user exists when username changes
   const handleUsernameChange = async (text) => {
     setUsername(text);
     if (text.length > 0) {
@@ -218,7 +212,6 @@ const LoginScreen = ({ navigation }) => {
         const userExists = await SecureStorage.userExists(text);
         setIsExistingUser(userExists);
 
-        // If account already exists and this isn't the existing user, prevent new account creation
         if (accountAlreadyExists && !userExists) {
           Alert.alert(
             "Account Limit Reached",
@@ -231,7 +224,7 @@ const LoginScreen = ({ navigation }) => {
         }
 
         if (userExists) {
-          setConfirmPin(""); // Clear confirm PIN for existing users
+          setConfirmPin("");
         }
       } catch (error) {
         console.error("Error checking user existence:", error);
@@ -241,25 +234,32 @@ const LoginScreen = ({ navigation }) => {
     }
   };
 
+  const showError = (message) => {
+    Alert.alert("Error", message);
+  };
+
+  const navigateToHome = (username, pin) => {
+    navigation.navigate("Home", { username: username, userPin: pin });
+  };
+
   const handleLogin = async () => {
-    // Validate inputs
     if (!username.trim()) {
-      Alert.alert("Error", "Please enter a username");
+      showError("Please enter a username");
       return;
     }
 
     if (!loginPin) {
-      Alert.alert("Error", "Please enter your PIN");
+      showError("Please enter your PIN");
       return;
     }
 
     if (!isExistingUser && loginPin !== confirmPin) {
-      Alert.alert("Error", "PINs don't match");
+      showError("PINs don't match");
       return;
     }
 
     if (loginPin.length < 4) {
-      Alert.alert("Error", "PIN must be at least 4 digits");
+      showError("PIN must be at least 4 digits");
       return;
     }
 
@@ -267,38 +267,25 @@ const LoginScreen = ({ navigation }) => {
 
     try {
       if (isExistingUser) {
-        // Validate existing user PIN
         const isValidPin = await SecureStorage.validateUserPin(
           username,
           loginPin
         );
 
         if (isValidPin === null) {
-          Alert.alert("Error", "User not found. Please check your username.");
+          showError("User not found. Please check your username.");
           setIsLoading(false);
           return;
         }
 
         if (!isValidPin) {
-          Alert.alert("Error", "Invalid PIN. Please try again.");
+          showError("Invalid PIN. Please try again.");
           setIsLoading(false);
           return;
         }
 
-        // Check if app should auto-lock (optional security feature)
-        const shouldLock = await SecureStorage.shouldAutoLock(username);
-        if (shouldLock) {
-          Alert.alert(
-            "Security Notice",
-            "For security, please re-enter your PIN after being away.",
-            [{ text: "OK" }]
-          );
-        }
-
-        // Successful login
-        navigation.navigate("Home", { username: username, userPin: loginPin });
+        navigateToHome(username, loginPin);
       } else {
-        // Prevent creating new account if one already exists
         if (accountAlreadyExists) {
           Alert.alert(
             "Account Limit Reached",
@@ -309,19 +296,16 @@ const LoginScreen = ({ navigation }) => {
           return;
         }
 
-        // Create new user
         const success = await SecureStorage.storeUserPin(username, loginPin);
 
         if (!success) {
-          Alert.alert("Error", "Failed to create account. Please try again.");
+          showError("Failed to create account. Please try again.");
           setIsLoading(false);
           return;
         }
 
-        // Mark that an account has been created
         await SecureStorage.markAccountCreated();
 
-        // Ask for biometric permission
         const biometricSupport = await SecureStorage.isBiometricSupported();
 
         if (biometricSupport.isSupported) {
@@ -332,12 +316,7 @@ const LoginScreen = ({ navigation }) => {
               {
                 text: "Not Now",
                 style: "cancel",
-                onPress: () => {
-                  navigation.navigate("Home", {
-                    username: username,
-                    userPin: loginPin,
-                  });
-                },
+                onPress: () => navigateToHome(username, loginPin),
               },
               {
                 text: "Enable",
@@ -360,12 +339,7 @@ const LoginScreen = ({ navigation }) => {
                           [
                             {
                               text: "OK",
-                              onPress: () => {
-                                navigation.navigate("Home", {
-                                  username: username,
-                                  userPin: loginPin,
-                                });
-                              },
+                              onPress: () => navigateToHome(username, loginPin),
                             },
                           ]
                         );
@@ -376,12 +350,7 @@ const LoginScreen = ({ navigation }) => {
                           [
                             {
                               text: "OK",
-                              onPress: () => {
-                                navigation.navigate("Home", {
-                                  username: username,
-                                  userPin: loginPin,
-                                });
-                              },
+                              onPress: () => navigateToHome(username, loginPin),
                             },
                           ]
                         );
@@ -393,12 +362,7 @@ const LoginScreen = ({ navigation }) => {
                         [
                           {
                             text: "OK",
-                            onPress: () => {
-                              navigation.navigate("Home", {
-                                username: username,
-                                userPin: loginPin,
-                              });
-                            },
+                            onPress: () => navigateToHome(username, loginPin),
                           },
                         ]
                       );
@@ -411,12 +375,7 @@ const LoginScreen = ({ navigation }) => {
                       [
                         {
                           text: "OK",
-                          onPress: () => {
-                            navigation.navigate("Home", {
-                              username: username,
-                              userPin: loginPin,
-                            });
-                          },
+                          onPress: () => navigateToHome(username, loginPin),
                         },
                       ]
                     );
@@ -426,16 +385,12 @@ const LoginScreen = ({ navigation }) => {
             ]
           );
         } else {
-          // Biometrics not supported, proceed normally
-          navigation.navigate("Home", {
-            username: username,
-            userPin: loginPin,
-          });
+          navigateToHome(username, loginPin);
         }
       }
     } catch (error) {
       console.error("Login error:", error);
-      Alert.alert("Error", "An error occurred during login. Please try again.");
+      showError("An error occurred during login. Please try again.");
     }
 
     setIsLoading(false);
@@ -446,7 +401,6 @@ const LoginScreen = ({ navigation }) => {
       <StatusBar barStyle="light-content" />
 
       <View className="flex-1 items-center justify-between py-6">
-        {/* Top Card Image */}
         <View className="w-full items-center justify-center">
           <Image
             source={require("../assets/front.png")}
@@ -465,7 +419,6 @@ const LoginScreen = ({ navigation }) => {
           {isExistingUser ? "Welcome back!" : "Create account to continue"}
         </Text>
 
-        {/* Biometric Login Button - Show only if biometric is enabled */}
         {biometricEnabled && biometricUsername && (
           <TouchableOpacity
             onPress={handleBiometricLogin}
@@ -484,25 +437,22 @@ const LoginScreen = ({ navigation }) => {
           </TouchableOpacity>
         )}
 
-        {/* "Or" divider when biometric is available */}
         {biometricEnabled && biometricUsername && (
           <Text className="text-white text-sm font-poppins mb-4 opacity-60">
             or use PIN
           </Text>
         )}
 
-        {/* White Line */}
         <View className="w-[281px] h-[5px] bg-white rounded-full mb-auto" />
 
-        {/* Login Form Container */}
         <BlurView
           intensity={30}
           tint="dark"
           className="rounded-2xl px-8 py-4 mb-[30px] mx-6 flex flex-col justify-center items-center"
           style={{
-            backgroundColor: "rgba(10, 25, 50, 0.4)", // modern navy blue glass tint
+            backgroundColor: "rgba(10, 25, 50, 0.4)",
             borderWidth: 1,
-            borderColor: "rgba(70, 130, 180, 0.25)", // steel blue border
+            borderColor: "rgba(70, 130, 180, 0.25)",
             shadowColor: "#000",
             shadowOffset: { width: 0, height: 8 },
             shadowOpacity: 0.25,
@@ -511,38 +461,49 @@ const LoginScreen = ({ navigation }) => {
             overflow: "hidden",
           }}
         >
-          {/* Username Input */}
           <View
-            className={`flex-row items-center bg-[#3b3b3b] rounded-[15px] mb-3 px-3 ${focusedField === "username" ? "border-2 border-white" : ""}`}
+            className={`flex-row items-center rounded-[15px] mb-3 px-3 ${
+              isExistingUser
+                ? "bg-[#4a4a4a] border border-[#5a5a5a]"
+                : "bg-[#3b3b3b]"
+            } ${
+              focusedField === "username" && !isExistingUser
+                ? "border-2 border-white"
+                : ""
+            }`}
             style={{ width: 285 }}
           >
             <View className="w-7 h-7 rounded-full items-center justify-center mr-2">
-              <UserIcon stroke="#b6ccd7" />
+              <UserIcon stroke={isExistingUser ? "#9ca3af" : "#b6ccd7"} />
             </View>
             <TextInput
               placeholder="Username"
               placeholderTextColor="#b6ccd7"
               value={username}
-              onChangeText={handleUsernameChange}
+              onChangeText={isExistingUser ? undefined : handleUsernameChange}
               autoCapitalize="none"
               autoCorrect={false}
+              editable={!isExistingUser}
+              selectTextOnFocus={!isExistingUser}
               className="flex-1 text-lg font-poppins ml-2"
-              onFocus={() => setFocusedField("username")}
+              onFocus={() => !isExistingUser && setFocusedField("username")}
               onBlur={() => setFocusedField(null)}
               style={{
                 height: 45,
-                color: "white",
+                color: isExistingUser ? "#9ca3af" : "white",
                 textAlignVertical: "center",
                 includeFontPadding: false,
                 paddingTop: 0,
                 paddingBottom: 0,
+                opacity: isExistingUser ? 0.8 : 1,
               }}
             />
           </View>
 
-          {/* Login PIN Input */}
           <View
-            className={`flex-row items-center bg-[#3b3b3b] rounded-[15px] mb-3 px-3 ${focusedField === "loginPin" ? "border-2 border-white" : ""}`}
+            className={`flex-row items-center bg-[#3b3b3b] rounded-[15px] mb-3 px-3 ${
+              focusedField === "loginPin" ? "border-2 border-white" : ""
+            }`}
             style={{ width: 285 }}
           >
             <View className="w-7 h-7 rounded-full items-center justify-center mr-2">
@@ -572,10 +533,11 @@ const LoginScreen = ({ navigation }) => {
             />
           </View>
 
-          {/* Confirm PIN Input - only show for new users */}
           {!isExistingUser && (
             <View
-              className={`flex-row items-center bg-[#3b3b3b] rounded-[15px] mb-4 px-3 ${focusedField === "confirmPin" ? "border-2 border-white" : ""}`}
+              className={`flex-row items-center bg-[#3b3b3b] rounded-[15px] mb-4 px-3 ${
+                focusedField === "confirmPin" ? "border-2 border-white" : ""
+              }`}
               style={{ width: 285 }}
             >
               <View className="w-7 h-7 rounded-full items-center justify-center mr-2">
@@ -604,7 +566,6 @@ const LoginScreen = ({ navigation }) => {
             </View>
           )}
 
-          {/* Security Warning - only show for new users */}
           {!isExistingUser && (
             <BlurView
               intensity={10}
@@ -629,7 +590,6 @@ const LoginScreen = ({ navigation }) => {
             </BlurView>
           )}
 
-          {/* Done Button */}
           <TouchableOpacity
             onPress={handleLogin}
             disabled={isLoading}

@@ -535,35 +535,59 @@ const Profile = ({ navigation, route }) => {
           validatedPin
         );
       } catch (error) {
-        console.log("No existing cards found, proceeding with restore");
+        console.log(
+          "No existing cards found or decryption failed, proceeding with restore"
+        );
+        // If we can't load existing cards (e.g., due to PIN change), treat as no existing cards
+        currentCards = [];
       }
 
       // Show import options
-      Alert.alert(
-        "Import Options",
-        `Found ${restoredData.cards.length} card(s) in backup.\nHow would you like to import them?`,
-        [
-          {
-            text: "Cancel",
-            style: "cancel",
-          },
-          {
-            text: "Merge",
-            onPress: () =>
-              performMergeImport(
-                currentCards,
-                restoredData.cards,
-                validatedPin
-              ),
-          },
-          {
-            text: "Replace All",
-            style: "destructive",
-            onPress: () =>
-              performReplaceImport(restoredData.cards, validatedPin),
-          },
-        ]
-      );
+      if (currentCards.length === 0) {
+        // No existing cards, directly import
+        Alert.alert(
+          "Import Backup",
+          `Found ${restoredData.cards.length} card(s) in backup.\nNo existing cards found. Import all cards?`,
+          [
+            {
+              text: "Cancel",
+              style: "cancel",
+            },
+            {
+              text: "Import",
+              onPress: () =>
+                performReplaceImport(restoredData.cards, validatedPin),
+            },
+          ]
+        );
+      } else {
+        // Existing cards found, show merge/replace options
+        Alert.alert(
+          "Import Options",
+          `Found ${restoredData.cards.length} card(s) in backup.\nYou have ${currentCards.length} existing card(s).\nHow would you like to import them?`,
+          [
+            {
+              text: "Cancel",
+              style: "cancel",
+            },
+            {
+              text: "Merge",
+              onPress: () =>
+                performMergeImport(
+                  currentCards,
+                  restoredData.cards,
+                  validatedPin
+                ),
+            },
+            {
+              text: "Replace All",
+              style: "destructive",
+              onPress: () =>
+                performReplaceImport(restoredData.cards, validatedPin),
+            },
+          ]
+        );
+      }
     } catch (error) {
       console.error("Error importing backup:", error);
 

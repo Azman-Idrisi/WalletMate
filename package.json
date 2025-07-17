@@ -1,21 +1,22 @@
 {
-  "name": "@your-username/native",
+  "name": "walletmate",
   "version": "1.0.0",
-  "description": "React Native component library",
+  "description": "Secure card wallet app with encrypted storage",
   "main": "index.js",
   "scripts": {
     "start": "expo start",
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "prepublishOnly": "npm run build",
-    "build": "expo export"
+    "build": "expo export",
+    "clean": "rm -rf node_modules && npm install",
+    "clean-cache": "expo start --clear",
+    "reset": "npx react-native-clean-project"
   },
   "dependencies": {
     "@expo-google-fonts/poppins": "^0.4.0",
     "@expo-google-fonts/roboto": "^0.4.0",
     "@expo-google-fonts/roboto-mono": "^0.4.0",
-    "@expo-google-fonts/rubik": "^0.4.1",
     "@expo/vector-icons": "^14.1.0",
     "@react-native-async-storage/async-storage": "2.1.2",
     "@react-navigation/native": "^7.1.11",
@@ -28,42 +29,39 @@
     "expo-font": "^13.3.1",
     "expo-image-picker": "^16.1.4",
     "expo-local-authentication": "~16.0.5",
+    "expo-secure-store": "~14.2.3",
     "expo-sharing": "^13.1.5",
     "expo-status-bar": "~2.2.3",
     "nativewind": "^4.1.23",
-    "react": ">=16.8.0",
-    "react-native": ">=0.60.0",
+    "react": "18.2.0",
+    "react-native": "0.74.5",
     "react-native-gesture-handler": "~2.24.0",
     "react-native-get-random-values": "^1.11.0",
-    "react-native-pager-view": "6.7.1",
     "react-native-reanimated": "~3.17.4",
     "react-native-safe-area-context": "5.4.0",
     "react-native-screens": "~4.11.1",
-    "react-native-svg": "15.11.2",
-    "expo-secure-store": "~14.2.3"
+    "react-native-svg": "15.11.2"
   },
   "devDependencies": {
     "@babel/core": "^7.20.0",
     "prettier-plugin-tailwindcss": "^0.5.14",
     "tailwindcss": "^3.4.17"
   },
-  "peerDependencies": {
-    "react": ">=16.8.0",
-    "react-native": ">=0.60.0"
-  },
   "keywords": [
-    "react-native",
-    "expo",
-    "ui-components"
+    "wallet",
+    "cards",
+    "security",
+    "encryption",
+    "expo"
   ],
   "author": "Idrees",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/your-username/native.git"
+    "url": "git+https://github.com/azman-idrisi/WalletMate.git"
   },
   "bugs": {
-    "url": "https://github.com/your-username/native/issues"
+    "url": "https://github.com/azman-idrisi/WalletMate/issues"
   },
-  "homepage": "https://github.com/your-username/native#readme"
+  "homepage": "https://github.com/azman-idrisi/WalletMate#readme"
 }

@@ -286,7 +286,7 @@ const Home = ({ navigation, route }) => {
 
       setCards(loadedCards);
     } catch (error) {
-      
+      console.error("Error loading cards:", error);
       if (error.message.includes("invalid PIN")) {
         Alert.alert("Error", "Invalid PIN. Please login again.");
         navigation.navigate("Login");
@@ -422,11 +422,11 @@ const Home = ({ navigation, route }) => {
               activeOpacity={0.7}
             >
               <Text className="text-white mt-1 text-[16px] font-roboto-mono">
-                {item.name}
+                {item.name.toUpperCase()}
               </Text>
             </TouchableOpacity>
 
-            <View className="flex-1 mt-10">
+            <View className="flex-1 mt-10 relative">
               <View className="flex-row gap-20">
                 {/* Column 1: VALID THRU */}
                 <View className="flex-col">
@@ -451,16 +451,17 @@ const Home = ({ navigation, route }) => {
                     <Text className="text-white text-[12px]">{item.cvv}</Text>
                   </TouchableOpacity>
                 </View>
+              </View>
 
-                <View style={{ marginTop: -12 }}>
-                  {item.flag && item.flag.image && (
-                    <Image
-                      source={item.flag.image}
-                      className="w-16 h-16 ml-4"
-                      style={{ resizeMode: "contain" }}
-                    />
-                  )}
-                </View>
+              {/* Flag logo positioned absolutely at the right */}
+              <View style={{ position: "absolute", right: 2, top: -12 }}>
+                {item.flag && item.flag.image && (
+                  <Image
+                    source={item.flag.image}
+                    className="w-16 h-16"
+                    style={{ resizeMode: "contain" }}
+                  />
+                )}
               </View>
             </View>
           </View>

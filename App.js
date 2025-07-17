@@ -17,7 +17,6 @@ import {
   RobotoMono_400Regular,
   RobotoMono_700Bold,
 } from "@expo-google-fonts/roboto-mono";
-import { Rubik_400Regular, Rubik_700Bold } from "@expo-google-fonts/rubik";
 
 import "./global.css";
 import LoginScreen from "./components/Login";
@@ -37,8 +36,6 @@ export default function App() {
     "Roboto-Bold": Roboto_700Bold,
     "RobotoMono-Regular": RobotoMono_400Regular,
     "RobotoMono-Bold": RobotoMono_700Bold,
-    "Rubik-Regular": Rubik_400Regular,
-    "Rubik-Bold": Rubik_700Bold,
   });
 
   if (!fontsLoaded) {

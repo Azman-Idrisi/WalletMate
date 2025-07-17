@@ -11,15 +11,7 @@ import {
 } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { BlurView } from "expo-blur";
-import Svg, {
-  Path,
-  Circle,
-  Shield,
-  Lock,
-  Trash2,
-  Eye,
-  EyeOff,
-} from "react-native-svg";
+import Svg, { Path, Circle } from "react-native-svg";
 import SecureStorage from "../utils/SecureStorage";
 
 const ShieldIcon = (props) => (
@@ -213,23 +205,8 @@ const SecuritySettings = ({ route, navigation }) => {
     setIsLoading(true);
 
     try {
-      // Load existing cards with current PIN
-      const existingCards = await SecureStorage.loadCardsWithPin(
-        username,
-        currentPin
-      );
-
-      // Store new PIN
-      const success = await SecureStorage.storeUserPin(username, newPin);
-
-      if (!success) {
-        throw new Error("Failed to store new PIN");
-      }
-
-      // Re-encrypt cards with new PIN
-      if (existingCards.length > 0) {
-        await SecureStorage.saveCardsWithPin(username, newPin, existingCards);
-      }
+      // Use the dedicated PIN change method that handles all edge cases
+      await SecureStorage.changeUserPin(username, currentPin, newPin);
 
       Alert.alert(
         "Success",

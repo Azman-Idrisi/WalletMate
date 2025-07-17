@@ -314,7 +314,7 @@ const AddCard = ({ route, navigation }) => {
               {name === "" ? "ABC NAME" : name.toUpperCase()}
             </Text>
 
-            <View className="flex-1 mt-10">
+            <View className="flex-1 mt-10 relative">
               <View className="flex-row gap-20">
                 {/* Column 1: VALID THRU */}
                 <View className="flex-col ">
@@ -331,16 +331,17 @@ const AddCard = ({ route, navigation }) => {
                     {cvv === "" ? "XXX" : cvv}
                   </Text>
                 </View>
+              </View>
 
-                <View style={{ marginTop: -12 }}>
-                  {flag && flag.image && (
-                    <Image
-                      source={flag.image}
-                      className="w-16 h-16 ml-4"
-                      style={{ resizeMode: "contain" }}
-                    />
-                  )}
-                </View>
+              {/* Flag logo positioned absolutely at the right */}
+              <View style={{ position: "absolute", right: 2, top: -12 }}>
+                {flag && flag.image && (
+                  <Image
+                    source={flag.image}
+                    className="w-16 h-16"
+                    style={{ resizeMode: "contain" }}
+                  />
+                )}
               </View>
             </View>
           </View>
