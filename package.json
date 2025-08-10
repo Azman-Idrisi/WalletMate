@@ -1,6 +1,6 @@
 {
   "name": "walletmate",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Secure card wallet app with encrypted storage",
   "main": "index.js",
   "scripts": {
@@ -69,7 +69,16 @@
     "secure-card-manager-app-expo-walletmate",
     "secure-card-manager-app-expo-walletmate-2.0.0",
     "secure-card-manager-app-expo-walletmate-2.0.0-secure",
-    "expo"
+    "expo",
+    "walletmate",
+    "walletmate-2.0.0",
+    "walletmate-2.0.0-secure",
+    "walletmate-2.0.0-secure-card-manager",
+    "walletmate-2.0.0-secure-card-manager-app",
+    "walletmate-2.0.0-secure-card-manager-app-expo",
+    "walletmate-2.0.0-secure-card-manager-app-expo-walletmate",
+    "walletmate-2.0.0-secure-card-manager-app-expo-walletmate-2.0.0",
+    "walletmate-2.0.0-secure-card-manager-app-expo-walletmate-2.0.0-secure"
   ],
   "author": "Idrees",
   "license": "MIT",

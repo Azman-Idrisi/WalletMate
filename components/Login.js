@@ -23,8 +23,12 @@ const LoginScreen = ({ navigation }) => {
   const [accountAlreadyExists, setAccountAlreadyExists] = useState(false);
   const [biometricUsername, setBiometricUsername] = useState(null);
   const [biometricEnabled, setBiometricEnabled] = useState(false);
+  const [biometricSupported, setBiometricSupported] = useState(false);
   const [focusedField, setFocusedField] = useState(null);
   const screenWidth = Dimensions.get("window").width;
+
+  // Username lock: lock whenever an existing account is detected (with or without biometrics)
+  const isUsernameLocked = isExistingUser;
 
   useEffect(() => {
     const checkExistingSetup = async () => {
@@ -56,6 +60,28 @@ const LoginScreen = ({ navigation }) => {
           } else {
             setBiometricEnabled(false);
           }
+        } else {
+          // No biometric username stored. If an account exists, this is an existing user login.
+          if (accountExists) {
+            setIsExistingUser(true);
+            setBiometricEnabled(false);
+            // Prefill username if we have a stored primary username
+            const primaryUsername = await SecureStorage.getPrimaryUsername();
+            if (primaryUsername) {
+              setUsername(primaryUsername);
+            }
+          } else {
+            setIsExistingUser(false);
+            setBiometricEnabled(false);
+          }
+        }
+
+        // Also track device support so we can show disabled notice appropriately
+        try {
+          const support = await SecureStorage.isBiometricSupported();
+          setBiometricSupported(!!support?.isSupported);
+        } catch (e) {
+          setBiometricSupported(false);
         }
       } catch (error) {
         console.error("Error checking existing setup:", error);
@@ -80,6 +106,18 @@ const LoginScreen = ({ navigation }) => {
 
     setIsLoading(true);
     try {
+      // Gracefully handle the case where biometrics were disabled in settings
+      const stillEnabled =
+        await SecureStorage.isBiometricEnabled(biometricUsername);
+      if (!stillEnabled) {
+        Alert.alert(
+          "Biometric Disabled",
+          "Biometric login is turned off. Please use your PIN to login."
+        );
+        setIsLoading(false);
+        return;
+      }
+
       const pin =
         await SecureStorage.authenticateWithBiometrics(biometricUsername);
       navigation.navigate("Home", {
@@ -114,19 +152,9 @@ const LoginScreen = ({ navigation }) => {
     if (text.length > 0) {
       try {
         const userExists = await SecureStorage.userExists(text);
-        setIsExistingUser(userExists);
+        setIsExistingUser(userExists || accountAlreadyExists);
 
-        if (accountAlreadyExists && !userExists) {
-          Alert.alert(
-            "Account Limit Reached",
-            "Only one user account can be created on this device. Please use the existing account.",
-            [{ text: "OK" }]
-          );
-          setUsername("");
-          setIsExistingUser(false);
-          return;
-        }
-
+        // Do not show intrusive alert or clear username here to avoid UX issues
         if (userExists) {
           setConfirmPin("");
         }
@@ -189,13 +217,25 @@ const LoginScreen = ({ navigation }) => {
         }
 
         navigateToHome(username, loginPin);
+        // Remember primary username for non-biometric flow
+        await SecureStorage.setPrimaryUsername(username);
       } else {
         if (accountAlreadyExists) {
-          Alert.alert(
-            "Account Limit Reached",
-            "Only one user account can be created on this device.",
-            [{ text: "OK" }]
+          // If an account already exists, treat as existing-user login instead of blocking
+          const isValidPin = await SecureStorage.validateUserPin(
+            username,
+            loginPin
           );
+          if (isValidPin) {
+            await SecureStorage.setPrimaryUsername(username);
+            navigateToHome(username, loginPin);
+          } else {
+            Alert.alert(
+              "Account Exists",
+              "An account already exists on this device. Please enter the correct username and PIN.",
+              [{ text: "OK" }]
+            );
+          }
           setIsLoading(false);
           return;
         }
@@ -209,6 +249,7 @@ const LoginScreen = ({ navigation }) => {
         }
 
         await SecureStorage.markAccountCreated();
+        await SecureStorage.setPrimaryUsername(username);
 
         const biometricSupport = await SecureStorage.isBiometricSupported();
 
@@ -347,6 +388,16 @@ const LoginScreen = ({ navigation }) => {
           </Text>
         )}
 
+        {/* Notice area for disabled biometrics when device supports it */}
+        {!biometricEnabled && biometricSupported && isExistingUser && (
+          <View className="items-center mb-2">
+            <BiometricIcon fill="#e74c3c" />
+            <Text className="text-[#e74c3c] text-sm font-poppins mt-2">
+              Biometric disabled by User
+            </Text>
+          </View>
+        )}
+
         <View className="w-[281px] h-[5px] bg-white rounded-full mb-auto" />
 
         <BlurView
@@ -367,39 +418,35 @@ const LoginScreen = ({ navigation }) => {
         >
           <View
             className={`flex-row items-center rounded-[15px] mb-3 px-3 ${
-              isExistingUser
+              isUsernameLocked
                 ? "bg-[#4a4a4a] border border-[#5a5a5a]"
                 : "bg-[#3b3b3b]"
-            } ${
-              focusedField === "username" && !isExistingUser
-                ? "border-2 border-white"
-                : ""
-            }`}
+            } ${focusedField === "username" && !isUsernameLocked ? "border-2 border-white" : ""}`}
             style={{ width: 285 }}
           >
             <View className="w-7 h-7 rounded-full items-center justify-center mr-2">
-              <UserIcon stroke={isExistingUser ? "#9ca3af" : "#b6ccd7"} />
+              <UserIcon stroke={isUsernameLocked ? "#9ca3af" : "#b6ccd7"} />
             </View>
             <TextInput
               placeholder="Username"
               placeholderTextColor="#b6ccd7"
               value={username}
-              onChangeText={isExistingUser ? undefined : handleUsernameChange}
+              onChangeText={isUsernameLocked ? undefined : handleUsernameChange}
               autoCapitalize="none"
               autoCorrect={false}
-              editable={!isExistingUser}
-              selectTextOnFocus={!isExistingUser}
+              editable={!isUsernameLocked}
+              selectTextOnFocus={!isUsernameLocked}
               className="flex-1 text-lg font-poppins ml-2"
-              onFocus={() => !isExistingUser && setFocusedField("username")}
+              onFocus={() => !isUsernameLocked && setFocusedField("username")}
               onBlur={() => setFocusedField(null)}
               style={{
                 height: 45,
-                color: isExistingUser ? "#9ca3af" : "white",
+                color: isUsernameLocked ? "#9ca3af" : "white",
                 textAlignVertical: "center",
                 includeFontPadding: false,
                 paddingTop: 0,
                 paddingBottom: 0,
-                opacity: isExistingUser ? 0.8 : 1,
+                opacity: isUsernameLocked ? 0.8 : 1,
               }}
             />
           </View>

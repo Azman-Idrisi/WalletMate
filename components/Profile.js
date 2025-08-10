@@ -773,7 +773,7 @@ const Profile = ({ navigation, route }) => {
         </View>
         <View>
           <Text className="text-white text-md font-poppins font-bold text-shadow-black text-shadow-lg mt-4">
-            Your support keeps this app ad-free. Thank you!
+            Your support keeps this app ad-free.
           </Text>
         </View>
       </View>

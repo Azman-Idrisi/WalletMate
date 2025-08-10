@@ -15,6 +15,7 @@ const APP_SALT = "CardApp_Security_Salt_2024";
 const ACCOUNT_CREATED_KEY = "account_created";
 const BIOMETRIC_ENABLED_PREFIX = "biometric_enabled_";
 const BIOMETRIC_USERNAME_KEY = "biometric_username";
+const PRIMARY_USERNAME_KEY = "primary_username";
 
 class SecureStorage {
   constructor() {
@@ -640,6 +641,17 @@ class SecureStorage {
         await AsyncStorage.removeItem(BIOMETRIC_USERNAME_KEY);
       }
 
+      // Remove primary username reference if it matches this user
+      try {
+        const primaryUsername =
+          await AsyncStorage.getItem(PRIMARY_USERNAME_KEY);
+        if (primaryUsername === username) {
+          await AsyncStorage.removeItem(PRIMARY_USERNAME_KEY);
+        }
+      } catch (error) {
+        console.warn("Error clearing primary username reference");
+      }
+
       await AsyncStorage.removeItem(`profile_${username}`);
 
       try {
@@ -974,6 +986,27 @@ class SecureStorage {
       return username;
     } catch (error) {
       console.error("Error getting biometric username:", error);
+      return null;
+    }
+  }
+
+  // Primary username storage (used when biometrics are not enabled)
+  async setPrimaryUsername(username) {
+    try {
+      await AsyncStorage.setItem(PRIMARY_USERNAME_KEY, username);
+      return true;
+    } catch (error) {
+      console.error("Error setting primary username:", error);
+      return false;
+    }
+  }
+
+  async getPrimaryUsername() {
+    try {
+      const username = await AsyncStorage.getItem(PRIMARY_USERNAME_KEY);
+      return username;
+    } catch (error) {
+      console.error("Error getting primary username:", error);
       return null;
     }
   }

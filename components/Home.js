@@ -11,6 +11,7 @@ import {
   Alert,
   Animated,
   Clipboard,
+  Modal,
 } from "react-native";
 import { PanGestureHandler, State } from "react-native-gesture-handler";
 import SecureStorage from "../utils/SecureStorage";
@@ -135,6 +136,30 @@ const Home = ({ navigation, route }) => {
   const [revealedCards, setRevealedCards] = useState({});
   const getCardKey = (card) => card.id || card.cardNumber || card.name;
   const isCardRevealed = (card) => !!revealedCards[getCardKey(card)];
+  const [biometricEnabled, setBiometricEnabled] = useState(false);
+  const [pinPromptVisible, setPinPromptVisible] = useState(false);
+  const [pinInput, setPinInput] = useState("");
+  const [pendingRevealCard, setPendingRevealCard] = useState(null);
+
+  // Load whether biometric is enabled for this user
+  useEffect(() => {
+    let isMounted = true;
+    const loadBiometricFlag = async () => {
+      try {
+        if (username) {
+          const enabled = await SecureStorage.isBiometricEnabled(username);
+          if (isMounted) setBiometricEnabled(!!enabled);
+        }
+      } catch (e) {
+        if (isMounted) setBiometricEnabled(false);
+      }
+    };
+    loadBiometricFlag();
+    return () => {
+      isMounted = false;
+    };
+  }, [username]);
+
   const toggleReveal = async (card) => {
     const key = getCardKey(card);
     if (revealedCards[key]) {
@@ -142,14 +167,44 @@ const Home = ({ navigation, route }) => {
       return;
     }
     try {
-      await SecureStorage.authenticateWithBiometrics(username);
-      setRevealedCards((prev) => ({ ...prev, [key]: true }));
+      if (biometricEnabled) {
+        await SecureStorage.authenticateWithBiometrics(username);
+        setRevealedCards((prev) => ({ ...prev, [key]: true }));
+      } else {
+        // Prompt for PIN before revealing when biometrics are disabled
+        setPendingRevealCard(card);
+        setPinInput("");
+        setPinPromptVisible(true);
+      }
     } catch (error) {
       Alert.alert(
         "Biometric authentication",
         error?.message || "Unable to verify biometrics."
       );
     }
+  };
+
+  const handleConfirmPinReveal = async () => {
+    try {
+      const isValid = await SecureStorage.validateUserPin(username, pinInput);
+      if (isValid) {
+        const key = getCardKey(pendingRevealCard);
+        setRevealedCards((prev) => ({ ...prev, [key]: true }));
+        setPinPromptVisible(false);
+        setPinInput("");
+        setPendingRevealCard(null);
+      } else {
+        Alert.alert("Invalid PIN", "The PIN you entered is incorrect.");
+      }
+    } catch (e) {
+      Alert.alert("Error", "Failed to verify PIN. Please try again.");
+    }
+  };
+
+  const handleCancelPinReveal = () => {
+    setPinPromptVisible(false);
+    setPinInput("");
+    setPendingRevealCard(null);
   };
 
   // Load cards when component mounts or when returning from other screens
@@ -587,6 +642,72 @@ const Home = ({ navigation, route }) => {
         }}
         onConfirm={confirmDeleteCard}
       />
+
+      {/* PIN Prompt Modal for reveal when biometrics are disabled */}
+      <Modal
+        transparent
+        visible={pinPromptVisible}
+        animationType="fade"
+        onRequestClose={handleCancelPinReveal}
+      >
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: "rgba(0,0,0,0.6)",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <View
+            style={{
+              width: 320,
+              backgroundColor: "#2a2a2a",
+              borderRadius: 16,
+              padding: 16,
+              borderWidth: 1,
+              borderColor: "rgba(255,255,255,0.15)",
+            }}
+          >
+            <Text className="text-white text-center text-base font-poppins-bold mb-2">
+              Enter PIN
+            </Text>
+            <Text className="text-[#b6ccd7] text-center text-sm font-poppins mb-4">
+              Please enter your PIN to view card details.
+            </Text>
+            <TextInput
+              value={pinInput}
+              onChangeText={setPinInput}
+              placeholder="4-6 digit PIN"
+              placeholderTextColor="#8a9ba8"
+              secureTextEntry
+              keyboardType="numeric"
+              maxLength={6}
+              className="bg-[#3b3b3b] rounded-lg px-4 py-3 text-white font-poppins text-center mb-4"
+            />
+            <View className="flex-row gap-3">
+              <TouchableOpacity
+                onPress={handleCancelPinReveal}
+                className="flex-1 bg-[#db4343] rounded-full py-2"
+              >
+                <Text className="text-white text-center justify-center font-poppins">
+                  Cancel
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handleConfirmPinReveal}
+                disabled={(pinInput || "").length < 4}
+                className={`flex-1 rounded-full items-center justify-center ${
+                  (pinInput || "").length < 4 ? "bg-[#555]" : "bg-[#44a85c]"
+                }`}
+              >
+                <Text className="text-white text-center font-poppins">
+                  Verify
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 };
