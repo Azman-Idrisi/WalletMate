@@ -15,88 +15,8 @@ import { BlurView } from "expo-blur";
 import { Image } from "react-native";
 import InvalidModal from "./InvalidModal";
 import SecureStorage from "../utils/SecureStorage";
-
-const COLORS = [
-  { name: "Dark Purple", color: "#49475b" },
-  { name: "Blue", color: "#3498db" },
-  { name: "Green", color: "#2ecc71" },
-  { name: "Miller Pink", color: "#ff90b3" },
-  { name: "Orange", color: "#f39c12" },
-  { name: "Claret", color: "#89043d" },
-  { name: "Dark Orange", color: "#d35400" },
-  { name: "Dark Red", color: "#c0392b" },
-  { name: "Dark Teal", color: "#16a085" },
-  { name: "Dark Purple", color: "#8e44ad" },
-  { name: "Perussian Blue", color: "#1c3041" },
-  { name: "Lapiz Lazuli", color: "#335c81" },
-  { name: "Charcoal", color: "#2e4057" },
-  { name: "Lavender", color: "#a594f9" },
-  { name: "Brown", color: "#4c2719" },
-  { name: "Space Cadet", color: "#3d315b" },
-];
-
-const FLAGS = [
-  {
-    name: "Visa",
-    image: require("../assets/brandIcons/visa.png"),
-  },
-  {
-    name: "Mastercard",
-    image: require("../assets/brandIcons/mastercard.png"),
-  },
-  {
-    name: "Maestro",
-    image: require("../assets/brandIcons/maestro.png"),
-  },
-  {
-    name: "American Express",
-    image: require("../assets/brandIcons/amex.png"),
-  },
-  {
-    name: "Discover",
-    image: require("../assets/brandIcons/discover.png"),
-  },
-  {
-    name: "UnionPay",
-    image: require("../assets/brandIcons/UnionPay.png"),
-  },
-  {
-    name: "JCB",
-    image: require("../assets/brandIcons/JCB.png"),
-  },
-  {
-    name: "Diners Club",
-    image: require("../assets/brandIcons/diners.png"),
-  },
-  {
-    name: "RuPay",
-    image: require("../assets/brandIcons/RuPay.png"),
-  },
-  {
-    name: "Mir",
-    image: require("../assets/brandIcons/Mir.png"),
-  },
-  {
-    name: "Alipay",
-    image: require("../assets/brandIcons/Alipay.png"),
-  },
-  {
-    name: "PayPal",
-    image: require("../assets/brandIcons/paypal.png"),
-  },
-  {
-    name: "Elo",
-    image: require("../assets/brandIcons/elo.png"),
-  },
-  {
-    name: "Hiper",
-    image: require("../assets/brandIcons/hiper.png"),
-  },
-  {
-    name: "Hipercard",
-    image: require("../assets/brandIcons/hipercard.png"),
-  },
-];
+import { COLORS } from "../constants";
+import { FLAGS } from "../constants";
 
 const AddCard = ({ route, navigation }) => {
   const [focusedField, setFocusedField] = useState(null);
@@ -105,7 +25,7 @@ const AddCard = ({ route, navigation }) => {
   const [validThru, setValidThru] = useState("");
   const [cvv, setCvv] = useState("");
   const [flag, setFlag] = useState("");
-  const [selectedColor, setSelectedColor] = useState(COLORS[0]);
+  const [selectedColor, setSelectedColor] = useState(COLORS[5]);
   const [colorModalVisible, setColorModalVisible] = useState(false);
   const [flagModalVisible, setFlagModalVisible] = useState(false);
   const [invalidModalVisible, setInvalidModalVisible] = useState(false);
@@ -653,9 +573,11 @@ const AddCard = ({ route, navigation }) => {
         </View>
       </Modal>
 
-      {/* Invalid Card Modal */}
+      {/* App Modal: Invalid Card */}
       <InvalidModal
         visible={invalidModalVisible}
+        title="Please enter a valid card number"
+        cancelText="Close"
         onClose={() => setInvalidModalVisible(false)}
       />
     </SafeAreaView>

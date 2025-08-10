@@ -15,80 +15,9 @@ import {
 import { PanGestureHandler, State } from "react-native-gesture-handler";
 import SecureStorage from "../utils/SecureStorage";
 
-import Svg, { Path, Circle } from "react-native-svg";
 import Welcome from "./Welcome";
-
-// Fixed SearchIcon - now shows a magnifying glass
-const SearchIcon = (props) => (
-  <Svg
-    width={25}
-    height={25}
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke={props.stroke || "#b6ccd7"}
-    strokeWidth={2}
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    {...props}
-  >
-    <Circle cx={11} cy={11} r={8} />
-    <Path d="m21 21-4.35-4.35" />
-  </Svg>
-);
-
-const AddIcon = (props) => (
-  <Svg
-    width={25}
-    height={25}
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke={props.stroke || "#b6ccd7"}
-    strokeWidth={3}
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    {...props}
-  >
-    <Path d="M12 19V5" />
-    <Path d="M5 12h14" />
-  </Svg>
-);
-
-const EditIcon = (props) => (
-  <Svg
-    width={20}
-    height={20}
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke={props.stroke || "#ffffff"}
-    strokeWidth={2}
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    {...props}
-  >
-    <Path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-    <Path d="m18.5 2.5 a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-  </Svg>
-);
-
-const DeleteIcon = (props) => (
-  <Svg
-    width={20}
-    height={20}
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke={props.stroke || "#ffffff"}
-    strokeWidth={2}
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    {...props}
-  >
-    <Path d="M3 6h18" />
-    <Path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
-    <Path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
-    <Path d="M10 11v6" />
-    <Path d="M14 11v6" />
-  </Svg>
-);
+import InvalidModal from "./InvalidModal";
+import { SearchIcon, AddIcon, DeleteIcon, EyeIcon } from "../constants";
 
 const SwipeableCard = ({ item, onDelete, children }) => {
   const translateX = React.useRef(new Animated.Value(0)).current;
@@ -199,6 +128,29 @@ const Home = ({ navigation, route }) => {
   const [showCopiedMessage, setShowCopiedMessage] = useState(false);
   const copiedOpacity = useRef(new Animated.Value(0)).current;
   const { username, newCard, allCards, userPin } = route.params || {};
+
+  const [confirmDeleteVisible, setConfirmDeleteVisible] = useState(false);
+  const [cardToDelete, setCardToDelete] = useState(null);
+
+  const [revealedCards, setRevealedCards] = useState({});
+  const getCardKey = (card) => card.id || card.cardNumber || card.name;
+  const isCardRevealed = (card) => !!revealedCards[getCardKey(card)];
+  const toggleReveal = async (card) => {
+    const key = getCardKey(card);
+    if (revealedCards[key]) {
+      setRevealedCards((prev) => ({ ...prev, [key]: false }));
+      return;
+    }
+    try {
+      await SecureStorage.authenticateWithBiometrics(username);
+      setRevealedCards((prev) => ({ ...prev, [key]: true }));
+    } catch (error) {
+      Alert.alert(
+        "Biometric authentication",
+        error?.message || "Unable to verify biometrics."
+      );
+    }
+  };
 
   // Load cards when component mounts or when returning from other screens
   useEffect(() => {
@@ -328,6 +280,14 @@ const Home = ({ navigation, route }) => {
     return `${cardNumber}`;
   };
 
+  const maskCardNumberShowLast4 = (cardNumber) => {
+    const digits = (cardNumber || "").replace(/\D/g, "");
+    if (!digits) return "";
+    const maskedLen = Math.max(digits.length - 4, 0);
+    const masked = "•".repeat(maskedLen) + digits.slice(-4);
+    return masked.replace(/(.{4})/g, "$1 ").trim();
+  };
+
   const handleEditCard = (card) => {
     navigation.navigate("AddCard", {
       username: username,
@@ -336,34 +296,23 @@ const Home = ({ navigation, route }) => {
     });
   };
 
-  const handleDeleteCard = async (card) => {
-    Alert.alert(
-      "Delete Card",
-      `Are you sure you want to delete the card ending in ${card.cardNumber.slice(-4)}?`,
-      [
-        {
-          text: "Cancel",
-          style: "cancel",
-        },
-        {
-          text: "Delete",
-          style: "destructive",
-          onPress: async () => {
-            try {
-              const updatedCards = cards.filter((c) => c.id !== card.id);
-              await SecureStorage.saveCardsWithPin(
-                username,
-                userPin,
-                updatedCards
-              );
-              setCards(updatedCards);
-            } catch (error) {
-              Alert.alert("Error", "Failed to delete card. Please try again.");
-            }
-          },
-        },
-      ]
-    );
+  const handleDeleteCard = (card) => {
+    setCardToDelete(card);
+    setConfirmDeleteVisible(true);
+  };
+
+  const confirmDeleteCard = async () => {
+    if (!cardToDelete) return;
+    try {
+      const updatedCards = cards.filter((c) => c.id !== cardToDelete.id);
+      await SecureStorage.saveCardsWithPin(username, userPin, updatedCards);
+      setCards(updatedCards);
+    } catch (error) {
+      Alert.alert("Error", "Failed to delete card. Please try again.");
+    } finally {
+      setConfirmDeleteVisible(false);
+      setCardToDelete(null);
+    }
   };
 
   const handleCopyCardNumber = (cardNumber) => {
@@ -396,7 +345,9 @@ const Home = ({ navigation, route }) => {
     ({ item }) => (
       <SwipeableCard item={item} onDelete={handleDeleteCard}>
         <TouchableOpacity
-          onLongPress={() => handleEditCard(item)}
+          onLongPress={
+            isCardRevealed(item) ? () => handleEditCard(item) : undefined
+          }
           delayLongPress={800}
           activeOpacity={0.95}
         >
@@ -409,11 +360,17 @@ const Home = ({ navigation, route }) => {
             }}
           >
             <TouchableOpacity
-              onPress={() => handleCopyCardNumber(item.cardNumber)}
+              onPress={() =>
+                isCardRevealed(item)
+                  ? handleCopyCardNumber(item.cardNumber)
+                  : toggleReveal(item)
+              }
               activeOpacity={0.7}
             >
               <Text className="text-white text-[24px] mt-4 font-roboto-mono">
-                {formatCardDisplay(item.cardNumber)}
+                {isCardRevealed(item)
+                  ? formatCardDisplay(item.cardNumber)
+                  : maskCardNumberShowLast4(item.cardNumber)}
               </Text>
             </TouchableOpacity>
 
@@ -422,7 +379,7 @@ const Home = ({ navigation, route }) => {
               activeOpacity={0.7}
             >
               <Text className="text-white mt-1 text-[16px] font-roboto-mono">
-                {item.name.toUpperCase()}
+                {(item.name || "").toUpperCase()}
               </Text>
             </TouchableOpacity>
 
@@ -432,11 +389,17 @@ const Home = ({ navigation, route }) => {
                 <View className="flex-col">
                   <Text className="text-white text-[12px]">VALID THRU</Text>
                   <TouchableOpacity
-                    onPress={() => handleCopyCardNumber(item.validThru)}
+                    onPress={() =>
+                      isCardRevealed(item)
+                        ? handleCopyCardNumber(item.validThru)
+                        : toggleReveal(item)
+                    }
                     activeOpacity={0.7}
                   >
                     <Text className="text-white text-[12px]">
-                      {item.validThru}
+                      {isCardRevealed(item)
+                        ? item.validThru
+                        : (item.validThru || "").replace(/\d/g, "•")}
                     </Text>
                   </TouchableOpacity>
                 </View>
@@ -445,12 +408,35 @@ const Home = ({ navigation, route }) => {
                 <View className="flex-col">
                   <Text className="text-white text-[12px]">CVV</Text>
                   <TouchableOpacity
-                    onPress={() => handleCopyCardNumber(item.cvv)}
+                    onPress={() =>
+                      isCardRevealed(item)
+                        ? handleCopyCardNumber(item.cvv)
+                        : toggleReveal(item)
+                    }
                     activeOpacity={0.7}
                   >
-                    <Text className="text-white text-[12px]">{item.cvv}</Text>
+                    <Text className="text-white text-[12px]">
+                      {isCardRevealed(item)
+                        ? item.cvv
+                        : (item.cvv || "").replace(/\d/g, "•")}
+                    </Text>
                   </TouchableOpacity>
                 </View>
+              </View>
+
+              {/* Eye icon to toggle reveal */}
+              <View style={{ position: "absolute", right: 70, top: -1 }}>
+                <TouchableOpacity
+                  onPress={() => toggleReveal(item)}
+                  activeOpacity={0.7}
+                  style={{
+                    backgroundColor: "rgba(0,0,0,0.25)",
+                    padding: 6,
+                    borderRadius: 12,
+                  }}
+                >
+                  <EyeIcon open={isCardRevealed(item)} stroke="#ffffff" />
+                </TouchableOpacity>
               </View>
 
               {/* Flag logo positioned absolutely at the right */}
@@ -468,7 +454,13 @@ const Home = ({ navigation, route }) => {
         </TouchableOpacity>
       </SwipeableCard>
     ),
-    [handleDeleteCard, handleEditCard, handleCopyCardNumber, formatCardDisplay]
+    [
+      handleDeleteCard,
+      handleEditCard,
+      handleCopyCardNumber,
+      formatCardDisplay,
+      revealedCards,
+    ]
   );
 
   // Check authentication before rendering
@@ -577,6 +569,24 @@ const Home = ({ navigation, route }) => {
           </View>
         </View>
       </View>
+
+      <InvalidModal
+        visible={confirmDeleteVisible}
+        title="Delete Card"
+        description={
+          cardToDelete
+            ? `Are you sure you want to delete the card ending in ${(cardToDelete.cardNumber || "").slice(-4)}?`
+            : ""
+        }
+        cancelText="Cancel"
+        confirmText="Delete"
+        destructive
+        onCancel={() => {
+          setConfirmDeleteVisible(false);
+          setCardToDelete(null);
+        }}
+        onConfirm={confirmDeleteCard}
+      />
     </SafeAreaView>
   );
 };

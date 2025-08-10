@@ -1,5 +1,4 @@
 import {
-  StyleSheet,
   Text,
   View,
   Image,
@@ -8,8 +7,8 @@ import {
   Alert,
   ActivityIndicator,
   Modal,
+  Linking,
 } from "react-native";
-import Svg, { Path, Rect, Circle, G } from "react-native-svg";
 import React, { useState, useEffect } from "react";
 import { BlurView } from "expo-blur";
 import * as ImagePicker from "expo-image-picker";
@@ -18,63 +17,7 @@ import * as Sharing from "expo-sharing";
 import * as DocumentPicker from "expo-document-picker";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import SecureStorage from "../utils/SecureStorage";
-
-const ExportIcon = (props) => {
-  return (
-    <Svg
-      width={25}
-      height={25}
-      viewBox="0 0 35 35"
-      fill={props.fill || "#000000"}
-    >
-      <Path d="M17.5,23.1a1.25,1.25,0,0,1-1.25-1.25V3.154a1.25,1.25,0,0,1,2.5,0V21.848A1.25,1.25,0,0,1,17.5,23.1Z" />
-      <Path
-        d="M9.371,11.163a1.251,1.251,0,0,1-.884-2.134l6.751-6.751a3.2,3.2,0,0,1,4.524,0l6.752,6.751
-       A1.25,1.25,0,0,1,24.746,10.8L18,4.046a.7.7,0,0,0-.99,0L10.254,10.8A1.243,1.243,0,0,1,9.371,11.163Z"
-      />
-      <Path
-        d="M31.436,34.466H3.564A3.317,3.317,0,0,1,.25,31.153V22.415a1.25,1.25,0,0,1,2.5,0v8.738
-       a.815.815,0,0,0,.814.813H31.436a.815.815,0,0,0,.814-.813V22.415a1.25,1.25,0,0,1,2.5,0v8.738
-       A3.317,3.317,0,0,1,31.436,34.466Z"
-      />
-    </Svg>
-  );
-};
-
-const ImportIcon = (props) => {
-  return (
-    <Svg
-      width={25}
-      height={25}
-      viewBox="0 0 35 35"
-      fill={props.fill || "#000000"}
-    >
-      <Path d="M17.5,11.9a1.25,1.25,0,0,1,1.25,1.25V31.846a1.25,1.25,0,0,1-2.5,0V13.152A1.25,1.25,0,0,1,17.5,11.9Z" />
-      <Path
-        d="M25.629,23.837a1.251,1.251,0,0,1,.884,2.134l-6.751,6.751a3.2,3.2,0,0,1-4.524,0l-6.752-6.751
-       A1.25,1.25,0,0,1,10.254,24.2L17,30.954a.7.7,0,0,0,.99,0L24.746,24.2A1.243,1.243,0,0,1,25.629,23.837Z"
-      />
-      <Path
-        d="M31.436,10.466H3.564A3.317,3.317,0,0,1,.25,7.153V.415a1.25,1.25,0,0,1,2.5,0v6.738
-       a.815.815,0,0,0,.814.813H31.436a.815.815,0,0,0,.814-.813V.415a1.25,1.25,0,0,1,2.5,0v6.738
-       A3.317,3.317,0,0,1,31.436,10.466Z"
-      />
-    </Svg>
-  );
-};
-
-const SecurityIcon = (props) => {
-  return (
-    <Svg
-      fill={props.fill || "#000000"}
-      width={25}
-      height={25}
-      viewBox="0 0 24 24"
-    >
-      <Path d="M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M12,7C13.4,7 14.8,8.6 14.8,10V11.5C15.4,11.5 16,12.4 16,13V16C16,17.4 15.4,18 14.8,18H9.2C8.6,18 8,17.4 8,16V13C8,12.4 8.6,11.5 9.2,11.5V10C9.2,8.6 10.6,7 12,7M12,8.2C11.2,8.2 10.5,8.7 10.5,10V11.5H13.5V10C13.5,8.7 12.8,8.2 12,8.2Z" />
-    </Svg>
-  );
-};
+import { ExportIcon, ImportIcon, SecurityIcon, CoffeeIcon } from "../constants";
 
 const Profile = ({ navigation, route }) => {
   const { username, userPin } = route.params || {};
@@ -99,6 +42,10 @@ const Profile = ({ navigation, route }) => {
     loadProfileData();
     loadBiometricInfo();
   }, []);
+
+  const openPayPal = () => {
+    Linking.openURL("https://paypal.me/AzmanIdrisi");
+  };
 
   const loadBiometricInfo = async () => {
     try {
@@ -811,6 +758,25 @@ const Profile = ({ navigation, route }) => {
           </TouchableOpacity>
         </View>
       </BlurView>
+
+      <View className="flex-col items-center justify-center mt-16">
+        <View>
+          <TouchableOpacity
+            onPress={openPayPal}
+            className="bg-[#ff914d] rounded-[15px] py-3 items-center justify-center flex-row w-56 h-12"
+          >
+            <CoffeeIcon fill="#ffffff" width={24} height={24} />
+            <Text className="text-white text-md font-poppins font-bold text-shadow-black text-shadow-lg ml-2">
+              Buy me a coffee
+            </Text>
+          </TouchableOpacity>
+        </View>
+        <View>
+          <Text className="text-white text-md font-poppins font-bold text-shadow-black text-shadow-lg mt-4">
+            Your support keeps this app ad-free. Thank you!
+          </Text>
+        </View>
+      </View>
 
       {/* Authentication Modal */}
       <Modal
