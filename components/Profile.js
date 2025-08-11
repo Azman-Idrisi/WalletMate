@@ -192,7 +192,7 @@ const Profile = ({ navigation, route }) => {
       // Pick backup file
       const result = await DocumentPicker.getDocumentAsync({
         type: ["application/json", "*/*"],
-        copyToCacheDirectory: false,
+        copyToCacheDirectory: true, // ensure a file:// URI on Android
       });
 
       console.log("DocumentPicker result:", result);
@@ -225,8 +225,27 @@ const Profile = ({ navigation, route }) => {
         return;
       }
 
-      // Read file content
-      const fileContent = await FileSystem.readAsStringAsync(fileUri);
+      // Read file content (handle Android content:// gracefully)
+      let fileContent;
+      try {
+        fileContent = await FileSystem.readAsStringAsync(fileUri, {
+          encoding: FileSystem.EncodingType.UTF8,
+        });
+      } catch (readError) {
+        if (
+          typeof fileUri === "string" &&
+          fileUri.startsWith("content://") &&
+          FileSystem.StorageAccessFramework &&
+          typeof FileSystem.StorageAccessFramework.readAsStringAsync ===
+            "function"
+        ) {
+          // Fallback for content:// URIs
+          fileContent =
+            await FileSystem.StorageAccessFramework.readAsStringAsync(fileUri);
+        } else {
+          throw readError;
+        }
+      }
 
       // Basic validation of file content
       if (!fileContent || fileContent.trim().length === 0) {
@@ -266,28 +285,7 @@ const Profile = ({ navigation, route }) => {
     setIsAuthenticating(true);
 
     try {
-      // First try biometric authentication if enabled
-      if (biometricInfo.isEnabled) {
-        try {
-          const authenticatedPin =
-            await SecureStorage.authenticateWithBiometrics(username);
-          if (authenticatedPin) {
-            setShowAuthModal(false);
-            setAuthPin("");
-            if (isImporting) {
-              await performImport(authenticatedPin);
-            } else {
-              await performExport(authenticatedPin);
-            }
-            return;
-          }
-        } catch (biometricError) {
-          console.log("Biometric authentication failed, falling back to PIN");
-          // Continue to PIN verification below
-        }
-      }
-
-      // Fallback to PIN verification
+      // Only validate PIN here; do not auto-trigger biometrics
       if (!authPin || authPin.length !== 4) {
         Alert.alert("Error", "Please enter your 4-digit PIN");
         setIsAuthenticating(false);
@@ -384,7 +382,7 @@ const Profile = ({ navigation, route }) => {
 
       // Create filename with timestamp (no username)
       const timestamp = new Date().toISOString().split("T")[0]; // YYYY-MM-DD format
-      const filename = `cardapp_backup_${timestamp}.json`;
+      const filename = `WalletMate_backup_${timestamp}.json`;
 
       // Create temporary file in cache directory for sharing
       const tempFileUri = FileSystem.cacheDirectory + filename;
