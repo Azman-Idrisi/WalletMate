@@ -205,20 +205,7 @@ const SecuritySettings = ({ route, navigation }) => {
     setIsLoading(false);
   };
 
-  const handleViewDataIntegrity = async () => {
-    try {
-      const isValid = await SecureStorage.verifyDataIntegrity(username);
-      Alert.alert(
-        "Data Integrity Check",
-        isValid
-          ? "✅ Your data integrity is intact. All cards are properly encrypted and accessible."
-          : "⚠️ Data integrity issue detected. Some data may be corrupted or inaccessible.",
-        [{ text: "OK" }]
-      );
-    } catch (error) {
-      Alert.alert("Error", "Failed to check data integrity.");
-    }
-  };
+
 
   const handleToggleBiometric = async () => {
     if (biometricInfo.isEnabled) {
@@ -378,13 +365,12 @@ const SecuritySettings = ({ route, navigation }) => {
             <View className="flex-row justify-between">
               <Text className="text-[#b6ccd7] font-poppins">Biometric:</Text>
               <Text
-                className={`font-poppins ${
-                  biometricInfo.isEnabled
-                    ? "text-[#00c851]"
-                    : biometricInfo.isSupported
-                      ? "text-[#f39c12]"
-                      : "text-[#e74c3c]"
-                }`}
+                className={`font-poppins ${biometricInfo.isEnabled
+                  ? "text-[#00c851]"
+                  : biometricInfo.isSupported
+                    ? "text-[#f39c12]"
+                    : "text-[#e74c3c]"
+                  }`}
               >
                 {biometricInfo.isEnabled
                   ? "Enabled"
@@ -494,7 +480,7 @@ const SecuritySettings = ({ route, navigation }) => {
         >
           <View className="flex-row items-center justify-between">
             <View className="flex-row items-center">
-              <BiometricIcon2 
+              <BiometricIcon2
                 stroke={biometricInfo.isEnabled ? "#00c851" : "#b6ccd7"}
               />
               <View className="ml-3">
@@ -515,9 +501,8 @@ const SecuritySettings = ({ route, navigation }) => {
               <TouchableOpacity
                 onPress={handleToggleBiometric}
                 disabled={isLoading}
-                className={`${
-                  biometricInfo.isEnabled ? "bg-[#e74c3c]" : "bg-[#00c851]"
-                } rounded-lg px-4 ml-2 py-2 ${isLoading ? "opacity-50" : ""}`}
+                className={`${biometricInfo.isEnabled ? "bg-[#e74c3c]" : "bg-[#00c851]"
+                  } rounded-lg px-4 ml-2 py-2 ${isLoading ? "opacity-50" : ""}`}
               >
                 <Text className="text-white font-poppins-bold text-sm">
                   {isLoading
@@ -554,32 +539,6 @@ const SecuritySettings = ({ route, navigation }) => {
             </View>
           )}
         </BlurView>
-
-        {/* Data Integrity Check */}
-        <TouchableOpacity onPress={handleViewDataIntegrity} className="mb-4">
-          <BlurView
-            intensity={10}
-            tint="dark"
-            className="rounded-2xl px-6 py-4"
-            style={{
-              backgroundColor: "rgba(10, 25, 50, 0.4)",
-              borderWidth: 1,
-              borderColor: "rgba(70, 130, 180, 0.25)",
-            }}
-          >
-            <View className="flex-row items-center">
-              <ShieldIcon stroke="#3498db" />
-              <View className="ml-3">
-                <Text className="text-white text-lg font-poppins-bold">
-                  Check Data Integrity
-                </Text>
-                <Text className="text-[#b6ccd7] text-sm font-poppins">
-                  Verify your encrypted data is intact
-                </Text>
-              </View>
-            </View>
-          </BlurView>
-        </TouchableOpacity>
 
         {/* Danger Zone */}
         <BlurView
@@ -697,9 +656,8 @@ const SecuritySettings = ({ route, navigation }) => {
               <TouchableOpacity
                 onPress={handlePinConfirmation}
                 disabled={confirmationPin.length < 4}
-                className={`flex-1 rounded-lg py-3 ${
-                  confirmationPin.length < 4 ? "bg-[#555]" : "bg-[#e74c3c]"
-                }`}
+                className={`flex-1 rounded-lg py-3 ${confirmationPin.length < 4 ? "bg-[#555]" : "bg-[#e74c3c]"
+                  }`}
               >
                 <Text className="text-white text-center font-poppins-bold">
                   Delete All
