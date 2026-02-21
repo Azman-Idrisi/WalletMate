@@ -12,12 +12,14 @@ import {
 import React, { useState, useEffect } from "react";
 import { BlurView } from "expo-blur";
 import * as ImagePicker from "expo-image-picker";
-import * as FileSystem from "expo-file-system";
+import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 import * as DocumentPicker from "expo-document-picker";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import SecureStorage from "../utils/SecureStorage";
 import { ExportIcon, ImportIcon, SecurityIcon, CoffeeIcon } from "../constants";
+
+const defaultProfileImage = require("../assets/front.png");
 
 const Profile = ({ navigation, route }) => {
   const { username, userPin } = route.params || {};
@@ -25,7 +27,7 @@ const Profile = ({ navigation, route }) => {
   const [isLoading, setIsLoading] = useState(false);
   const [profileData, setProfileData] = useState({
     username: username,
-    profileImage: null,
+    profileImage: profileImage,
   });
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [authPin, setAuthPin] = useState("");
@@ -42,10 +44,6 @@ const Profile = ({ navigation, route }) => {
     loadProfileData();
     loadBiometricInfo();
   }, []);
-
-  const openPayPal = () => {
-    Linking.openURL("https://paypal.me/AzmanIdrisi");
-  };
 
   const loadBiometricInfo = async () => {
     try {
@@ -229,7 +227,7 @@ const Profile = ({ navigation, route }) => {
       let fileContent;
       try {
         fileContent = await FileSystem.readAsStringAsync(fileUri, {
-          encoding: FileSystem.EncodingType.UTF8,
+          encoding: "utf8",
         });
       } catch (readError) {
         if (
@@ -237,7 +235,7 @@ const Profile = ({ navigation, route }) => {
           fileUri.startsWith("content://") &&
           FileSystem.StorageAccessFramework &&
           typeof FileSystem.StorageAccessFramework.readAsStringAsync ===
-            "function"
+          "function"
         ) {
           // Fallback for content:// URIs
           fileContent =
@@ -390,7 +388,7 @@ const Profile = ({ navigation, route }) => {
 
       // Write portable backup content to temporary file
       await FileSystem.writeAsStringAsync(tempFileUri, portableBackup, {
-        encoding: FileSystem.EncodingType.UTF8,
+        encoding: "utf8",
       });
 
       // Verify file was created
@@ -636,7 +634,7 @@ const Profile = ({ navigation, route }) => {
             </View>
           ) : (
             <Image
-              source={{ uri: profileImage }}
+              source={profileImage ? { uri: profileImage } : defaultProfileImage}
               className="w-full h-full"
               resizeMode="cover"
             />
@@ -757,24 +755,7 @@ const Profile = ({ navigation, route }) => {
         </View>
       </BlurView>
 
-      <View className="flex-col items-center justify-center mt-16">
-        <View>
-          <TouchableOpacity
-            onPress={openPayPal}
-            className="bg-[#ff914d] rounded-[15px] py-3 items-center justify-center flex-row w-56 h-12"
-          >
-            <CoffeeIcon fill="#ffffff" width={24} height={24} />
-            <Text className="text-white text-md font-poppins font-bold text-shadow-black text-shadow-lg ml-2">
-              Buy me a coffee
-            </Text>
-          </TouchableOpacity>
-        </View>
-        <View>
-          <Text className="text-white text-md font-poppins font-bold text-shadow-black text-shadow-lg mt-4">
-            Your support keeps this app ad-free.
-          </Text>
-        </View>
-      </View>
+
 
       {/* Authentication Modal */}
       <Modal
