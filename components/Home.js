@@ -256,7 +256,10 @@ const Home = ({ navigation, route }) => {
   const loadCards = async () => {
     if (!userPin) {
       Alert.alert("Error", "Authentication required. Please login again.");
-      navigation.navigate("Login");
+      navigation.reset({
+        index: 0,
+        routes: [{ name: "Login" }],
+      });
       return;
     }
 
@@ -296,7 +299,10 @@ const Home = ({ navigation, route }) => {
       console.error("Error loading cards:", error);
       if (error.message.includes("invalid PIN")) {
         Alert.alert("Error", "Invalid PIN. Please login again.");
-        navigation.navigate("Login");
+        navigation.reset({
+          index: 0,
+          routes: [{ name: "Login" }],
+        });
       } else {
         Alert.alert("Error", "Failed to load cards. Please try again.");
       }
@@ -307,7 +313,10 @@ const Home = ({ navigation, route }) => {
   const saveCards = async (cardsToSave) => {
     if (!userPin) {
       Alert.alert("Error", "Authentication required. Please login again.");
-      navigation.navigate("Login");
+      navigation.reset({
+        index: 0,
+        routes: [{ name: "Login" }],
+      });
       return;
     }
 

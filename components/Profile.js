@@ -155,7 +155,10 @@ const Profile = ({ navigation, route }) => {
           [
             {
               text: "OK",
-              onPress: () => navigation.navigate("Login"),
+              onPress: () => navigation.reset({
+                index: 0,
+                routes: [{ name: "Login" }],
+              }),
             },
           ]
         );
@@ -180,7 +183,10 @@ const Profile = ({ navigation, route }) => {
           [
             {
               text: "OK",
-              onPress: () => navigation.navigate("Login"),
+              onPress: () => navigation.reset({
+                index: 0,
+                routes: [{ name: "Login" }],
+              }),
             },
           ]
         );
@@ -607,7 +613,12 @@ const Profile = ({ navigation, route }) => {
       {
         text: "Logout",
         style: "destructive",
-        onPress: () => navigation.navigate("Login"),
+        onPress: () => {
+          navigation.reset({
+            index: 0,
+            routes: [{ name: "Login" }],
+          });
+        },
       },
     ]);
   };
@@ -706,7 +717,10 @@ const Profile = ({ navigation, route }) => {
                 [
                   {
                     text: "OK",
-                    onPress: () => navigation.navigate("Login"),
+                    onPress: () => navigation.reset({
+                      index: 0,
+                      routes: [{ name: "Login" }],
+                    }),
                   },
                 ]
               );

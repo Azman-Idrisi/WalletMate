@@ -14,6 +14,7 @@ import { BlurView } from "expo-blur";
 import SecureStorage from "../utils/SecureStorage";
 import { UserIcon, LockIcon, CheckIcon, BiometricIcon } from "../constants";
 
+
 const LoginScreen = ({ navigation }) => {
   const [username, setUsername] = useState("");
   const [loginPin, setLoginPin] = useState("");
@@ -120,7 +121,7 @@ const LoginScreen = ({ navigation }) => {
 
       const pin =
         await SecureStorage.authenticateWithBiometrics(biometricUsername);
-      navigation.navigate("Home", {
+      navigation.replace("Home", {
         username: biometricUsername,
         userPin: pin,
       });
@@ -171,7 +172,7 @@ const LoginScreen = ({ navigation }) => {
   };
 
   const navigateToHome = (username, pin) => {
-    navigation.navigate("Home", { username: username, userPin: pin });
+    navigation.replace("Home", { username: username, userPin: pin });
   };
 
   const handleLogin = async () => {

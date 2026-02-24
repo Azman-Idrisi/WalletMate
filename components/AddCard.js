@@ -55,7 +55,10 @@ const AddCard = ({ route, navigation }) => {
   const loadExistingCards = async () => {
     if (!userPin) {
       Alert.alert("Error", "Authentication required. Please login again.");
-      navigation.navigate("Login");
+      navigation.reset({
+        index: 0,
+        routes: [{ name: "Login" }],
+      });
       return;
     }
 
@@ -85,7 +88,10 @@ const AddCard = ({ route, navigation }) => {
     } catch (error) {
       if (error.message.includes("invalid PIN")) {
         Alert.alert("Error", "Invalid PIN. Please login again.");
-        navigation.navigate("Login");
+        navigation.reset({
+          index: 0,
+          routes: [{ name: "Login" }],
+        });
       }
     }
   };
@@ -93,7 +99,10 @@ const AddCard = ({ route, navigation }) => {
   const handleAddCard = async () => {
     if (!userPin) {
       Alert.alert("Error", "Authentication required. Please login again.");
-      navigation.navigate("Login");
+      navigation.reset({
+        index: 0,
+        routes: [{ name: "Login" }],
+      });
       return;
     }
 

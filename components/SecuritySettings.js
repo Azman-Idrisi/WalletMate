@@ -298,7 +298,10 @@ const SecuritySettings = ({ route, navigation }) => {
           </Text>
           <TouchableOpacity
             className="bg-[#00c851] rounded-full py-3 px-6 mt-4"
-            onPress={() => navigation.navigate("Login")}
+            onPress={() => navigation.reset({
+              index: 0,
+              routes: [{ name: "Login" }],
+            })}
           >
             <Text className="text-white font-poppins-bold">Go to Login</Text>
           </TouchableOpacity>
