@@ -1,5 +1,84 @@
 import Svg, { Path, Circle, Rect } from "react-native-svg";
 
+export const CARD_SKINS = [
+  { id: "default", name: "Default", image: null },
+  {
+    id: "card1",
+    name: "Style 1",
+    image: require("../assets/cardpics/card1.png"),
+  },
+  {
+    id: "card2",
+    name: "Style 2",
+    image: require("../assets/cardpics/card2.png"),
+  },
+  {
+    id: "card3",
+    name: "Style 3",
+    image: require("../assets/cardpics/card3.png"),
+  },
+  {
+    id: "card4",
+    name: "Style 4",
+    image: require("../assets/cardpics/card4.png"),
+  },
+  {
+    id: "card5",
+    name: "Style 5",
+    image: require("../assets/cardpics/card5.png"),
+  },
+  {
+    id: "card6",
+    name: "Style 6",
+    image: require("../assets/cardpics/card6.png"),
+  },
+  {
+    id: "card7",
+    name: "Style 7",
+    image: require("../assets/cardpics/card7.png"),
+  },
+  {
+    id: "card8",
+    name: "Style 8",
+    image: require("../assets/cardpics/card8.png"),
+  },
+  {
+    id: "card9",
+    name: "Style 9",
+    image: require("../assets/cardpics/card9.png"),
+  },
+  {
+    id: "card10",
+    name: "Style 10",
+    image: require("../assets/cardpics/card10.png"),
+  },
+  {
+    id: "card11",
+    name: "Style 11",
+    image: require("../assets/cardpics/card11.png"),
+  },
+  {
+    id: "card12",
+    name: "Style 12",
+    image: require("../assets/cardpics/card12.png"),
+  },
+  {
+    id: "card13",
+    name: "Style 13",
+    image: require("../assets/cardpics/card13.png"),
+  },
+  {
+    id: "card14",
+    name: "Style 14",
+    image: require("../assets/cardpics/card14.png"),
+  },
+  {
+    id: "card15",
+    name: "Style 15",
+    image: require("../assets/cardpics/card15.png"),
+  },
+];
+
 export const COLORS = [
   { name: "Dark Purple", color: "#49475b" },
   { name: "Blue", color: "#3498db" },

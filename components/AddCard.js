@@ -1,5 +1,4 @@
 import {
-  SafeAreaView,
   StatusBar,
   Text,
   View,
@@ -8,15 +7,18 @@ import {
   Modal,
   ScrollView,
   Alert,
+  FlatList,
+  Image,
+  KeyboardAvoidingView,
+  Platform,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import React, { useState, useEffect } from "react";
 import Welcome from "./Welcome";
 import { BlurView } from "expo-blur";
-import { Image } from "react-native";
 import InvalidModal from "./InvalidModal";
 import SecureStorage from "../utils/SecureStorage";
-import { COLORS } from "../constants";
-import { FLAGS } from "../constants";
+import { COLORS, FLAGS, CARD_SKINS } from "../constants";
 
 const AddCard = ({ route, navigation }) => {
   const [focusedField, setFocusedField] = useState(null);
@@ -26,8 +28,10 @@ const AddCard = ({ route, navigation }) => {
   const [cvv, setCvv] = useState("");
   const [flag, setFlag] = useState("");
   const [selectedColor, setSelectedColor] = useState(COLORS[5]);
+  const [selectedSkin, setSelectedSkin] = useState(CARD_SKINS[0]);
   const [colorModalVisible, setColorModalVisible] = useState(false);
   const [flagModalVisible, setFlagModalVisible] = useState(false);
+  const [skinCarouselVisible, setSkinCarouselVisible] = useState(false);
   const [invalidModalVisible, setInvalidModalVisible] = useState(false);
   const [existingCards, setExistingCards] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -49,6 +53,10 @@ const AddCard = ({ route, navigation }) => {
       setCvv(editCard.cvv);
       setFlag(editCard.flag);
       setSelectedColor(editCard.color);
+      if (editCard.skin) {
+        const found = CARD_SKINS.find((s) => s.id === editCard.skin.id);
+        if (found) setSelectedSkin(found);
+      }
     }
   }, [editCard]);
 
@@ -125,6 +133,7 @@ const AddCard = ({ route, navigation }) => {
       cvv,
       flag,
       color: selectedColor,
+      skin: selectedSkin,
       id: editCard ? editCard.id : Date.now().toString(), // Keep existing ID when editing
     };
 
@@ -194,6 +203,7 @@ const AddCard = ({ route, navigation }) => {
 
   const selectColor = (color) => {
     setSelectedColor(color);
+    setSelectedSkin(CARD_SKINS[0]); // reset to default (color-only) skin
     setColorModalVisible(false);
   };
 
@@ -218,8 +228,17 @@ const AddCard = ({ route, navigation }) => {
     <SafeAreaView className="flex-1">
       <StatusBar barStyle="light-content" />
       <View className="flex-1">
-        <Welcome username={username} navigation={navigation} />
+        <Welcome username={username} navigation={navigation} userPin={userPin} />
 
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          style={{ flex: 1 }}
+        >
+          <ScrollView
+            contentContainerStyle={{ alignItems: "center", paddingBottom: 40 }}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
         <View className="items-center justify-center">
           <Text className="text-[#b3c6d4] text-[24px] mt-5 font-poppins-bold">
             {editCard ? "Edit Card" : "Add New Card"}
@@ -228,49 +247,72 @@ const AddCard = ({ route, navigation }) => {
           <View className="w-[100px] h-[5px] bg-[#b3c6d4] rounded-full mb-auto" />
 
           <View
-            className="rounded-[14px] px-5 py-2 mt-8"
-            style={{
-              width: 332,
-              height: 170,
-              backgroundColor: selectedColor.color,
-            }}
+            className="rounded-[14px] mt-8 overflow-hidden"
+            style={{ width: 332, height: 170 }}
           >
-            <Text className="text-white text-[24px] mt-4 font-roboto-mono">
-              {formatCardDisplay(cardNumber)}
-            </Text>
+            {/* Skin image layer or solid color */}
+            {selectedSkin && selectedSkin.image ? (
+              <Image
+                source={selectedSkin.image}
+                style={{
+                  position: "absolute",
+                  width: 332,
+                  height: 170,
+                  borderRadius: 14,
+                }}
+                resizeMode="cover"
+              />
+            ) : (
+              <View
+                style={{
+                  position: "absolute",
+                  width: 332,
+                  height: 170,
+                  backgroundColor: selectedColor.color,
+                  borderRadius: 14,
+                }}
+              />
+            )}
 
-            <Text className={`text-white mt-1 text-[16px] font-roboto-mono`}>
-              {name === "" ? "ABC NAME" : name.toUpperCase()}
-            </Text>
+            {/* Card content overlay */}
+            <View className="px-5 py-2" style={{ flex: 1 }}>
+              <Text className="text-white text-[24px] mt-4 font-roboto-mono">
+                {formatCardDisplay(cardNumber)}
+              </Text>
 
-            <View className="flex-1 mt-10 relative">
-              <View className="flex-row gap-20">
-                {/* Column 1: VALID THRU */}
-                <View className="flex-col ">
-                  <Text className="text-white text-[12px]">VALID THRU</Text>
-                  <Text className="text-white text-[12px]">
-                    {formatExpiryDisplay(validThru)}
-                  </Text>
+              <Text className="text-white mt-1 text-[16px] font-roboto-mono">
+                {name === "" ? "ABC NAME" : name.toUpperCase()}
+              </Text>
+
+              <View className="flex-1 mt-10 relative">
+                <View className="flex-row gap-20">
+                  {/* Column 1: VALID THRU */}
+                  <View className="flex-col">
+                    <Text className="text-white text-[12px]">VALID THRU</Text>
+                    <Text className="text-white text-[12px]">
+                      {formatExpiryDisplay(validThru)}
+                    </Text>
+                  </View>
+
+                  {/* Column 2: CVV */}
+                  <View className="flex-col">
+                    <Text className="text-white text-[12px]">CVV</Text>
+                    <Text className="text-white text-[12px]">
+                      {cvv === "" ? "XXX" : cvv}
+                    </Text>
+                  </View>
                 </View>
 
-                {/* Column 2: CVV */}
-                <View className="flex-col">
-                  <Text className="text-white text-[12px]">CVV</Text>
-                  <Text className="text-white text-[12px]">
-                    {cvv === "" ? "XXX" : cvv}
-                  </Text>
+                {/* Flag logo positioned absolutely at the right */}
+                <View style={{ position: "absolute", right: 2, top: -12 }}>
+                  {flag && flag.image && (
+                    <Image
+                      source={flag.image}
+                      className="w-16 h-16"
+                      style={{ resizeMode: "contain" }}
+                    />
+                  )}
                 </View>
-              </View>
-
-              {/* Flag logo positioned absolutely at the right */}
-              <View style={{ position: "absolute", right: 2, top: -12 }}>
-                {flag && flag.image && (
-                  <Image
-                    source={flag.image}
-                    className="w-16 h-16"
-                    style={{ resizeMode: "contain" }}
-                  />
-                )}
               </View>
             </View>
           </View>
@@ -321,9 +363,8 @@ const AddCard = ({ route, navigation }) => {
 
             {/* Name Field (Single input) */}
             <View
-              className={`flex-row items-center bg-[#3b3b3b] rounded-[15px] mb-3 px-3 ${
-                focusedField === "name" ? "border-2 border-white" : ""
-              }`}
+              className={`flex-row items-center bg-[#3b3b3b] rounded-[15px] mb-3 px-3 ${focusedField === "name" ? "border-2 border-white" : ""
+                }`}
               style={{ width: 285 }}
             >
               <TextInput
@@ -351,9 +392,8 @@ const AddCard = ({ route, navigation }) => {
             <View className="flex-row gap-4 mb-4" style={{ width: 285 }}>
               {/* Valid Thru Field */}
               <View
-                className={`flex-1 justify-center bg-[#3b3b3b] rounded-[15px] px-2 ${
-                  focusedField === "validThru" ? "border-2 border-white" : ""
-                }`}
+                className={`flex-1 justify-center bg-[#3b3b3b] rounded-[15px] px-2 ${focusedField === "validThru" ? "border-2 border-white" : ""
+                  }`}
               >
                 <TextInput
                   placeholder="MM/YY"
@@ -378,9 +418,8 @@ const AddCard = ({ route, navigation }) => {
 
               {/* CVV Field */}
               <View
-                className={`flex-1 flex-row items-center bg-[#3b3b3b] rounded-[15px] px-3 ${
-                  focusedField === "cvv" ? "border-2 border-white" : ""
-                }`}
+                className={`flex-1 flex-row items-center bg-[#3b3b3b] rounded-[15px] px-3 ${focusedField === "cvv" ? "border-2 border-white" : ""
+                  }`}
               >
                 <TextInput
                   placeholder="CVV"
@@ -405,23 +444,36 @@ const AddCard = ({ route, navigation }) => {
             </View>
 
             <View className="flex-row gap-4 mb-4" style={{ width: 285 }}>
+              {/* Card Skin Button */}
               <View
                 className={`flex-1 flex-row items-center bg-[#3b3b3b] rounded-[15px] px-2`}
               >
                 <TouchableOpacity
-                  onPress={openColorModal}
-                  className="flex-1 text-lg font-poppins ml-2"
-                  style={{
-                    height: 45,
-                    textAlignVertical: "center",
-                    includeFontPadding: false,
-                    paddingTop: 0,
-                    paddingBottom: 0,
-                  }}
+                  onPress={() => setSkinCarouselVisible(true)}
+                  className="flex-1 flex-row items-center justify-between"
+                  style={{ height: 45 }}
                 >
-                  <Text className="text-[#b6ccd7] mt-3 text-lg font-poppins">
-                    {selectedColor.name}
+                  <Text className="text-[#b6ccd7] text-lg font-poppins ml-2">
+                    Card Skin
                   </Text>
+                  <View className="flex-row items-center gap-2 mr-1">
+                    {selectedSkin && selectedSkin.image ? (
+                      <Image
+                        source={selectedSkin.image}
+                        style={{ width: 28, height: 18, borderRadius: 3 }}
+                        resizeMode="cover"
+                      />
+                    ) : (
+                      <View
+                        style={{
+                          width: 28,
+                          height: 18,
+                          borderRadius: 3,
+                          backgroundColor: selectedColor.color,
+                        }}
+                      />
+                    )}
+                  </View>
                 </TouchableOpacity>
               </View>
 
@@ -459,6 +511,8 @@ const AddCard = ({ route, navigation }) => {
             </TouchableOpacity>
           </BlurView>
         </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
       </View>
 
       {/* Color Modal */}
@@ -589,6 +643,167 @@ const AddCard = ({ route, navigation }) => {
         cancelText="Close"
         onClose={() => setInvalidModalVisible(false)}
       />
+
+      {/* Card Skin Carousel Modal */}
+      <Modal
+        animationType="slide"
+        transparent={true}
+        visible={skinCarouselVisible}
+        onRequestClose={() => setSkinCarouselVisible(false)}
+      >
+        <TouchableOpacity
+          style={{ flex: 1 }}
+          activeOpacity={1}
+          onPress={() => setSkinCarouselVisible(false)}
+        >
+          <View style={{ flex: 1, justifyContent: "flex-end" }}>
+            <TouchableOpacity activeOpacity={1}>
+              <View
+                style={{
+                  backgroundColor: "#1e1e2e",
+                  borderTopLeftRadius: 24,
+                  borderTopRightRadius: 24,
+                  paddingTop: 12,
+                  paddingBottom: 32,
+                  borderWidth: 1,
+                  borderColor: "rgba(255,255,255,0.1)",
+                }}
+              >
+                {/* Handle bar */}
+                <View
+                  style={{
+                    width: 40,
+                    height: 4,
+                    backgroundColor: "rgba(255,255,255,0.3)",
+                    borderRadius: 2,
+                    alignSelf: "center",
+                    marginBottom: 16,
+                  }}
+                />
+
+                <Text
+                  style={{
+                    color: "white",
+                    fontSize: 16,
+                    fontFamily: "Poppins_700Bold",
+                    textAlign: "center",
+                    marginBottom: 16,
+                  }}
+                >
+                  Choose Card Skin
+                </Text>
+
+                <FlatList
+                  data={CARD_SKINS}
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ paddingHorizontal: 20, gap: 14 }}
+                  keyExtractor={(item) => item.id}
+                  renderItem={({ item }) => {
+                    const isSelected = selectedSkin?.id === item.id;
+                    const isDefault = item.id === "default";
+                    return (
+                      <TouchableOpacity
+                        onPress={() => {
+                          if (isDefault) {
+                            setSkinCarouselVisible(false);
+                            // Small delay so the carousel closes before the color modal opens
+                            setTimeout(() => setColorModalVisible(true), 300);
+                          } else {
+                            setSelectedSkin(item);
+                            setSkinCarouselVisible(false);
+                          }
+                        }}
+                        style={{ alignItems: "center", gap: 8 }}
+                      >
+                        <View
+                          style={{
+                            width: 140,
+                            height: 88,
+                            borderRadius: 10,
+                            overflow: "hidden",
+                            borderWidth: isSelected ? 3 : 1.5,
+                            borderColor: isSelected
+                              ? "#4fc3f7"
+                              : "rgba(255,255,255,0.2)",
+                          }}
+                        >
+                          {item.image ? (
+                            <Image
+                              source={item.image}
+                              style={{ width: 140, height: 88 }}
+                              resizeMode="cover"
+                            />
+                          ) : (
+                            /* "Select Color" tile — shows a 3×2 grid of color swatches */
+                            <View
+                              style={{
+                                flex: 1,
+                                backgroundColor: "#2a2a3e",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                gap: 6,
+                              }}
+                            >
+                              <View style={{ flexDirection: "row", gap: 5 }}>
+                                {COLORS.slice(0, 3).map((c) => (
+                                  <View
+                                    key={c.color}
+                                    style={{
+                                      width: 20,
+                                      height: 20,
+                                      borderRadius: 10,
+                                      backgroundColor: c.color,
+                                    }}
+                                  />
+                                ))}
+                              </View>
+                              <View style={{ flexDirection: "row", gap: 5 }}>
+                                {COLORS.slice(3, 6).map((c) => (
+                                  <View
+                                    key={c.color}
+                                    style={{
+                                      width: 20,
+                                      height: 20,
+                                      borderRadius: 10,
+                                      backgroundColor: c.color,
+                                    }}
+                                  />
+                                ))}
+                              </View>
+                              <Text
+                                style={{
+                                  color: "rgba(255,255,255,0.7)",
+                                  fontSize: 10,
+                                  fontFamily: "Poppins_400Regular",
+                                  marginTop: 2,
+                                }}
+                              >
+                                Select Color
+                              </Text>
+                            </View>
+                          )}
+                        </View>
+                        <Text
+                          style={{
+                            color: isSelected ? "#4fc3f7" : "#b6ccd7",
+                            fontSize: 12,
+                            fontFamily: isSelected
+                              ? "Poppins_700Bold"
+                              : "Poppins_400Regular",
+                          }}
+                        >
+                          {isDefault ? "Color" : item.name}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  }}
+                />
+              </View>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </Modal>
     </SafeAreaView>
   );
 };

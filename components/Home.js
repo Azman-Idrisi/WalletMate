@@ -3,16 +3,16 @@ import {
   View,
   Text,
   StatusBar,
-  SafeAreaView,
   Image,
   TextInput,
   TouchableOpacity,
   ScrollView,
   Alert,
   Animated,
-  Clipboard,
   Modal,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import * as Clipboard from "expo-clipboard";
 import { PanGestureHandler, State } from "react-native-gesture-handler";
 import SecureStorage from "../utils/SecureStorage";
 
@@ -207,51 +207,25 @@ const Home = ({ navigation, route }) => {
     setPendingRevealCard(null);
   };
 
-  // Load cards when component mounts or when returning from other screens
+  // Load cards on mount and on focus; if AddCard passed allCards via params, use them directly
   useEffect(() => {
-    if (username && userPin) {
-      // If cards were passed from AddCard, use them immediately
-      if (route.params?.allCards) {
-        setCards(route.params.allCards);
-        // Clear the params to prevent reusing stale data
-        navigation.setParams({ allCards: undefined });
-      } else {
-        loadCards();
-      }
+    if (!username || !userPin) return;
+    if (route.params?.allCards) {
+      setCards(route.params.allCards);
+      navigation.setParams({ allCards: undefined, newCard: undefined });
+    } else {
+      loadCards();
     }
   }, [username, userPin, route.params?.allCards]);
 
-  // Add focus listener to refresh cards when returning to screen
   useEffect(() => {
     const unsubscribe = navigation.addListener("focus", () => {
       if (username && userPin && !route.params?.allCards) {
         loadCards();
       }
     });
-
     return unsubscribe;
   }, [navigation, username, userPin]);
-
-  // Handle receiving cards (either new card or all cards)
-  useEffect(() => {
-    if (allCards && userPin) {
-      // Set all cards (existing + new)
-      setCards(allCards);
-      saveCards(allCards);
-      // Clear the allCards from navigation params to prevent re-adding
-      navigation.setParams({ allCards: null });
-    } else if (newCard && userPin) {
-      // Add the new card to our cards array with a unique ID (fallback for old flow)
-      const updatedCards = [
-        ...cards,
-        { ...newCard, id: Date.now().toString() },
-      ];
-      setCards(updatedCards);
-      saveCards(updatedCards);
-      // Clear the newCard from navigation params to prevent re-adding
-      navigation.setParams({ newCard: null });
-    }
-  }, [newCard, allCards, navigation, userPin]);
 
   const loadCards = async () => {
     if (!userPin) {
@@ -379,8 +353,8 @@ const Home = ({ navigation, route }) => {
     }
   };
 
-  const handleCopyCardNumber = (cardNumber) => {
-    Clipboard.setString(cardNumber);
+  const handleCopyCardNumber = async (cardNumber) => {
+    await Clipboard.setStringAsync(cardNumber);
 
     // Show the copied message with animation
     setShowCopiedMessage(true);
@@ -404,9 +378,7 @@ const Home = ({ navigation, route }) => {
     });
   };
 
-  // Memoized render function for better performance
-  const renderCard = React.useCallback(
-    ({ item }) => (
+  const renderCard = ({ item }) => (
       <SwipeableCard item={item} onDelete={handleDeleteCard}>
         <TouchableOpacity
           onLongPress={
@@ -416,115 +388,130 @@ const Home = ({ navigation, route }) => {
           activeOpacity={0.95}
         >
           <View
-            className="rounded-[14px] px-5 py-2"
-            style={{
-              width: 332,
-              height: 170,
-              backgroundColor: item.color.color,
-            }}
+            className="rounded-[14px] overflow-hidden"
+            style={{ width: 332, height: 170 }}
           >
-            <TouchableOpacity
-              onPress={() =>
-                isCardRevealed(item)
-                  ? handleCopyCardNumber(item.cardNumber)
-                  : toggleReveal(item)
-              }
-              activeOpacity={0.7}
-            >
-              <Text className="text-white text-[24px] mt-4 font-roboto-mono">
-                {isCardRevealed(item)
-                  ? formatCardDisplay(item.cardNumber)
-                  : maskCardNumberShowLast4(item.cardNumber)}
-              </Text>
-            </TouchableOpacity>
+            {/* Skin image or solid color background */}
+            {item.skin && item.skin.image ? (
+              <Image
+                source={item.skin.image}
+                style={{
+                  position: "absolute",
+                  width: 332,
+                  height: 170,
+                  borderRadius: 14,
+                }}
+                resizeMode="cover"
+              />
+            ) : (
+              <View
+                style={{
+                  position: "absolute",
+                  width: 332,
+                  height: 170,
+                  backgroundColor: item.color?.color || "#49475b",
+                  borderRadius: 14,
+                }}
+              />
+            )}
 
-            <TouchableOpacity
-              onPress={() => handleCopyCardNumber(item.name)}
-              activeOpacity={0.7}
-            >
-              <Text className="text-white mt-1 text-[16px] font-roboto-mono">
-                {(item.name || "").toUpperCase()}
-              </Text>
-            </TouchableOpacity>
+            {/* Card content overlay */}
+            <View className="px-5 py-2" style={{ flex: 1 }}>
+              <TouchableOpacity
+                onPress={() =>
+                  isCardRevealed(item)
+                    ? handleCopyCardNumber(item.cardNumber)
+                    : toggleReveal(item)
+                }
+                activeOpacity={0.7}
+              >
+                <Text className="text-white text-[24px] mt-4 font-roboto-mono">
+                  {isCardRevealed(item)
+                    ? formatCardDisplay(item.cardNumber)
+                    : maskCardNumberShowLast4(item.cardNumber)}
+                </Text>
+              </TouchableOpacity>
 
-            <View className="flex-1 mt-10 relative">
-              <View className="flex-row gap-20">
-                {/* Column 1: VALID THRU */}
-                <View className="flex-col">
-                  <Text className="text-white text-[12px]">VALID THRU</Text>
+              <TouchableOpacity
+                onPress={() => handleCopyCardNumber(item.name)}
+                activeOpacity={0.7}
+              >
+                <Text className="text-white mt-1 text-[16px] font-roboto-mono">
+                  {(item.name || "").toUpperCase()}
+                </Text>
+              </TouchableOpacity>
+
+              <View className="flex-1 mt-10 relative">
+                <View className="flex-row gap-20">
+                  {/* Column 1: VALID THRU */}
+                  <View className="flex-col">
+                    <Text className="text-white text-[12px]">VALID THRU</Text>
+                    <TouchableOpacity
+                      onPress={() =>
+                        isCardRevealed(item)
+                          ? handleCopyCardNumber(item.validThru)
+                          : toggleReveal(item)
+                      }
+                      activeOpacity={0.7}
+                    >
+                      <Text className="text-white text-[12px]">
+                        {isCardRevealed(item)
+                          ? item.validThru
+                          : (item.validThru || "").replace(/\d/g, "•")}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  {/* Column 2: CVV */}
+                  <View className="flex-col">
+                    <Text className="text-white text-[12px]">CVV</Text>
+                    <TouchableOpacity
+                      onPress={() =>
+                        isCardRevealed(item)
+                          ? handleCopyCardNumber(item.cvv)
+                          : toggleReveal(item)
+                      }
+                      activeOpacity={0.7}
+                    >
+                      <Text className="text-white text-[12px]">
+                        {isCardRevealed(item)
+                          ? item.cvv
+                          : (item.cvv || "").replace(/\d/g, "•")}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+
+                {/* Eye icon to toggle reveal */}
+                <View style={{ position: "absolute", right: 70, top: -1 }}>
                   <TouchableOpacity
-                    onPress={() =>
-                      isCardRevealed(item)
-                        ? handleCopyCardNumber(item.validThru)
-                        : toggleReveal(item)
-                    }
+                    onPress={() => toggleReveal(item)}
                     activeOpacity={0.7}
+                    style={{
+                      backgroundColor: "rgba(0,0,0,0.25)",
+                      padding: 6,
+                      borderRadius: 12,
+                    }}
                   >
-                    <Text className="text-white text-[12px]">
-                      {isCardRevealed(item)
-                        ? item.validThru
-                        : (item.validThru || "").replace(/\d/g, "•")}
-                    </Text>
+                    <EyeIcon open={isCardRevealed(item)} stroke="#ffffff" />
                   </TouchableOpacity>
                 </View>
 
-                {/* Column 2: CVV */}
-                <View className="flex-col">
-                  <Text className="text-white text-[12px]">CVV</Text>
-                  <TouchableOpacity
-                    onPress={() =>
-                      isCardRevealed(item)
-                        ? handleCopyCardNumber(item.cvv)
-                        : toggleReveal(item)
-                    }
-                    activeOpacity={0.7}
-                  >
-                    <Text className="text-white text-[12px]">
-                      {isCardRevealed(item)
-                        ? item.cvv
-                        : (item.cvv || "").replace(/\d/g, "•")}
-                    </Text>
-                  </TouchableOpacity>
+                {/* Flag logo positioned absolutely at the right */}
+                <View style={{ position: "absolute", right: 2, top: -12 }}>
+                  {item.flag && item.flag.image && (
+                    <Image
+                      source={item.flag.image}
+                      className="w-16 h-16"
+                      style={{ resizeMode: "contain" }}
+                    />
+                  )}
                 </View>
               </View>
-
-              {/* Eye icon to toggle reveal */}
-              <View style={{ position: "absolute", right: 70, top: -1 }}>
-                <TouchableOpacity
-                  onPress={() => toggleReveal(item)}
-                  activeOpacity={0.7}
-                  style={{
-                    backgroundColor: "rgba(0,0,0,0.25)",
-                    padding: 6,
-                    borderRadius: 12,
-                  }}
-                >
-                  <EyeIcon open={isCardRevealed(item)} stroke="#ffffff" />
-                </TouchableOpacity>
-              </View>
-
-              {/* Flag logo positioned absolutely at the right */}
-              <View style={{ position: "absolute", right: 2, top: -12 }}>
-                {item.flag && item.flag.image && (
-                  <Image
-                    source={item.flag.image}
-                    className="w-16 h-16"
-                    style={{ resizeMode: "contain" }}
-                  />
-                )}
-              </View>
-            </View>
-          </View>
+            </View>{/* end card content overlay */}
+          </View>{/* end outer card container */}
         </TouchableOpacity>
       </SwipeableCard>
-    ),
-    [
-      handleDeleteCard,
-      handleEditCard,
-      handleCopyCardNumber,
-      formatCardDisplay,
-      revealedCards,
-    ]
   );
 
   // Check authentication before rendering
@@ -618,9 +605,9 @@ const Home = ({ navigation, route }) => {
               )}
             </ScrollView>
           )}
-          <View className="items-center justify-center pb-16">
+          <View className="items-center justify-center pb-2 mt-2">
             <TouchableOpacity
-              className="bg-[#304c71] w-[130px] h-[54px] rounded-full mt-5 items-center justify-center"
+              className="bg-[#304c71] w-[130px] h-[54px] rounded-full items-center justify-center"
               onPress={() =>
                 navigation.navigate("AddCard", {
                   username: username,
@@ -705,9 +692,8 @@ const Home = ({ navigation, route }) => {
               <TouchableOpacity
                 onPress={handleConfirmPinReveal}
                 disabled={(pinInput || "").length < 4}
-                className={`flex-1 rounded-full items-center justify-center ${
-                  (pinInput || "").length < 4 ? "bg-[#555]" : "bg-[#44a85c]"
-                }`}
+                className={`flex-1 rounded-full items-center justify-center ${(pinInput || "").length < 4 ? "bg-[#555]" : "bg-[#44a85c]"
+                  }`}
               >
                 <Text className="text-white text-center font-poppins">
                   Verify

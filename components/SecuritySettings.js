@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from "react";
 import {
-  SafeAreaView,
   StatusBar,
   Text,
   View,
@@ -9,6 +8,7 @@ import {
   ScrollView,
   TextInput,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { BlurView } from "expo-blur";
 
 import SecureStorage from "../utils/SecureStorage";
@@ -75,6 +75,7 @@ const SecuritySettings = ({ route, navigation }) => {
       return;
     }
 
+    // userPin is the session-trusted PIN validated at login — compare directly
     if (currentPin !== userPin) {
       Alert.alert("Error", "Current PIN is incorrect");
       return;
@@ -121,9 +122,9 @@ const SecuritySettings = ({ route, navigation }) => {
       setShowChangePinForm(false);
     } catch (error) {
       Alert.alert("Error", "Failed to change PIN. Please try again.");
+    } finally {
+      setIsLoading(false);
     }
-
-    setIsLoading(false);
   };
 
   const handleClearAllData = () => {
@@ -196,13 +197,14 @@ const SecuritySettings = ({ route, navigation }) => {
       } else {
         throw new Error("Failed to clear user data");
       }
-    } catch (error) {
-      Alert.alert(
-        "Error",
-        `Failed to delete data: ${error.message}. Please try again.`
-      );
-    }
-    setIsLoading(false);
+      } catch (error) {
+        Alert.alert(
+          "Error",
+          `Failed to delete data: ${error.message}. Please try again.`
+        );
+      } finally {
+        setIsLoading(false);
+      }
   };
 
 
