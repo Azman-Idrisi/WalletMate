@@ -27,7 +27,7 @@ const Profile = ({ navigation, route }) => {
   const [isLoading, setIsLoading] = useState(false);
   const [profileData, setProfileData] = useState({
     username: username,
-    profileImage: profileImage,
+    profileImage: null,
   });
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [authPin, setAuthPin] = useState("");
@@ -101,7 +101,7 @@ const Profile = ({ navigation, route }) => {
     setIsLoading(true);
     try {
       const result = await ImagePicker.launchCameraAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        mediaTypes: ["images"],
         allowsEditing: true,
         aspect: [1, 1],
         quality: 0.8,
@@ -125,7 +125,7 @@ const Profile = ({ navigation, route }) => {
     setIsLoading(true);
     try {
       const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        mediaTypes: ["images"],
         allowsEditing: true,
         aspect: [1, 1],
         quality: 0.8,
@@ -199,9 +199,6 @@ const Profile = ({ navigation, route }) => {
         copyToCacheDirectory: true, // ensure a file:// URI on Android
       });
 
-      console.log("DocumentPicker result:", result);
-
-      // Check if user cancelled
       if (result.canceled === true || result.type === "cancel") {
         return;
       }
@@ -212,9 +209,6 @@ const Profile = ({ navigation, route }) => {
       const fileName = selectedFile.name || selectedFile.filename || "";
       const fileUri = selectedFile.uri;
 
-      console.log("Selected file:", { fileName, fileUri });
-
-      // Check if we have a valid file
       if (!fileUri) {
         Alert.alert("Error", "No file was selected. Please try again.");
         return;
@@ -290,8 +284,8 @@ const Profile = ({ navigation, route }) => {
 
     try {
       // Only validate PIN here; do not auto-trigger biometrics
-      if (!authPin || authPin.length !== 4) {
-        Alert.alert("Error", "Please enter your 4-digit PIN");
+      if (!authPin || authPin.length < 4 || authPin.length > 6) {
+        Alert.alert("Error", "Please enter your 4–6 digit PIN");
         setIsAuthenticating(false);
         return;
       }
@@ -355,8 +349,6 @@ const Profile = ({ navigation, route }) => {
   const performExport = async (validatedPin) => {
     try {
       setIsLoading(true);
-      console.log("Starting backup export process...");
-
       // Get cards data for this user from encrypted storage
       const cards = await SecureStorage.loadCardsWithPin(
         username,
@@ -368,8 +360,6 @@ const Profile = ({ navigation, route }) => {
         return;
       }
 
-      console.log(`Found ${cards.length} cards to export`);
-
       // Create user-agnostic backup data with metadata (no username/PIN dependency)
       const backupData = {
         version: "2.0", // Updated version for user-agnostic backups
@@ -379,34 +369,23 @@ const Profile = ({ navigation, route }) => {
         appName: "CardApp",
       };
 
-      // Create a user-agnostic backup (no username/PIN encryption)
-      console.log("Creating portable backup...");
       const portableBackup =
         await SecureStorage.createPortableBackup(backupData);
 
-      // Create filename with timestamp (no username)
-      const timestamp = new Date().toISOString().split("T")[0]; // YYYY-MM-DD format
+      const timestamp = new Date().toISOString().split("T")[0];
       const filename = `WalletMate_backup_${timestamp}.json`;
 
-      // Create temporary file in cache directory for sharing
       const tempFileUri = FileSystem.cacheDirectory + filename;
-      console.log("Creating temporary backup file:", tempFileUri);
 
-      // Write portable backup content to temporary file
       await FileSystem.writeAsStringAsync(tempFileUri, portableBackup, {
         encoding: "utf8",
       });
 
-      // Verify file was created
-      const fileInfo = await FileSystem.getInfoAsync(tempFileUri);
-      console.log("Temporary file created successfully:", fileInfo);
+      await FileSystem.getInfoAsync(tempFileUri);
 
-      // Check if sharing is available on this platform
       const isAvailable = await Sharing.isAvailableAsync();
 
       if (isAvailable) {
-        // Open share dialog to let user choose where to save
-        console.log("Opening share dialog...");
         await Sharing.shareAsync(tempFileUri, {
           mimeType: "application/json",
           dialogTitle: "Save CardApp Backup",
@@ -781,6 +760,7 @@ const Profile = ({ navigation, route }) => {
           setAuthPin("");
           setSelectedBackupContent(null);
           setIsImporting(false);
+          setIsAuthenticating(false);
         }}
       >
         <View className="flex-1 justify-center items-center bg-black/50">
@@ -833,11 +813,11 @@ const Profile = ({ navigation, route }) => {
             <TextInput
               value={authPin}
               onChangeText={setAuthPin}
-              placeholder="Enter 4-digit PIN"
+              placeholder="Enter 4–6 digit PIN"
               placeholderTextColor="#666"
               secureTextEntry
               keyboardType="numeric"
-              maxLength={4}
+              maxLength={6}
               className="bg-[#3b3b3b] text-white p-3 rounded-[10px] mb-4 text-center text-lg font-poppins"
             />
 

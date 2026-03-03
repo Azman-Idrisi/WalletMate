@@ -6,6 +6,7 @@ import { StatusBar } from "expo-status-bar";
 import { NavigationContainer } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import {
   useFonts,
@@ -19,7 +20,6 @@ import {
   RobotoMono_700Bold,
 } from "@expo-google-fonts/roboto-mono";
 
-import "./global.css";
 import LoginScreen from "./components/Login";
 import AddCard from "./components/AddCard";
 import Home from "./components/Home";
@@ -45,6 +45,7 @@ export default function App() {
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
       <NavigationContainer>
         <StatusBar style="light" />
         <Stack.Navigator
@@ -84,6 +85,7 @@ export default function App() {
           />
         </Stack.Navigator>
       </NavigationContainer>
+      </SafeAreaProvider>
     </GestureHandlerRootView>
   );
 }

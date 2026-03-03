@@ -62,7 +62,7 @@ class SecureStorage {
   // Generate a user-specific encryption key from PIN
   generateUserEncryptionKey(username, pin) {
     try {
-      const cacheKey = `${username}_${pin}`;
+      const cacheKey = CryptoJS.SHA256(`${username}_${pin}`).toString();
       if (this.userEncryptionKeys.has(cacheKey)) {
         return this.userEncryptionKeys.get(cacheKey);
       }
@@ -473,7 +473,7 @@ class SecureStorage {
   // Save encrypted card data with PIN protection
   async saveCardsWithPin(username, pin, cards) {
     try {
-      const cacheKey = `${username}_${pin}`;
+      const cacheKey = CryptoJS.SHA256(`${username}_${pin}`).toString();
       const currentTime = Date.now();
 
       this.cardCache.set(cacheKey, cards);
@@ -496,7 +496,7 @@ class SecureStorage {
   // Load and decrypt card data with PIN protection
   async loadCardsWithPin(username, pin) {
     try {
-      const cacheKey = `${username}_${pin}`;
+      const cacheKey = CryptoJS.SHA256(`${username}_${pin}`).toString();
 
       const cachedCards = this.cardCache.get(cacheKey);
       const cacheTimestamp = this.cacheTimestamps.get(cacheKey);
@@ -666,23 +666,9 @@ class SecureStorage {
 
       await this.markAccountCreated(false);
 
-      const keysToRemove = [];
-      for (const key of this.userEncryptionKeys.keys()) {
-        if (key.startsWith(`${username}_`)) {
-          keysToRemove.push(key);
-        }
-      }
-      keysToRemove.forEach((key) => this.userEncryptionKeys.delete(key));
-
-      for (const key of this.cardCache.keys()) {
-        if (key.startsWith(`${username}_`)) {
-          keysToRemove.push(key);
-        }
-      }
-      keysToRemove.forEach((key) => {
-        this.cardCache.delete(key);
-        this.cacheTimestamps.delete(key);
-      });
+      this.userEncryptionKeys.clear();
+      this.cardCache.clear();
+      this.cacheTimestamps.clear();
 
       return true;
     } catch (error) {
@@ -720,8 +706,6 @@ class SecureStorage {
   // Create portable backup that can be imported by any user
   async createPortableBackup(backupData) {
     try {
-      console.log("Creating portable backup...");
-
       const backupPayload = {
         ...backupData,
         integrity: CryptoJS.SHA256(JSON.stringify(backupData.cards)).toString(),
@@ -736,9 +720,6 @@ class SecureStorage {
         data: backupPayload,
       };
 
-      console.log(
-        `Portable backup created with ${backupData.cards.length} cards`
-      );
       return JSON.stringify(backupContainer, null, 2);
     } catch (error) {
       console.error("Error creating portable backup:", error);
@@ -749,8 +730,6 @@ class SecureStorage {
   // Restore data from portable backup
   async restoreFromPortableBackup(backupContent) {
     try {
-      console.log("Starting portable backup restoration process...");
-
       let backupContainer;
       try {
         backupContainer = JSON.parse(backupContent);
@@ -772,8 +751,6 @@ class SecureStorage {
       }
 
       if (backupContainer.version === "2.0" && backupContainer.isPortable) {
-        console.log("Processing portable backup...");
-
         const backupData = backupContainer.data;
 
         if (!backupData) {
@@ -786,31 +763,20 @@ class SecureStorage {
               JSON.stringify(backupData.cards)
             ).toString();
             if (currentIntegrity !== backupData.integrity) {
-              console.error("Integrity check failed - checksums don't match");
               throw new Error(
                 "Backup integrity check failed - data may be corrupted"
               );
             }
-            console.log("Integrity check passed");
           } catch (integrityError) {
-            console.error("Error during integrity check:", integrityError);
             throw new Error("Failed to verify backup integrity");
           }
         }
 
         if (!backupData.cards || !Array.isArray(backupData.cards)) {
-          console.error(
-            "Invalid cards data structure:",
-            typeof backupData.cards
-          );
           throw new Error(
             "Invalid cards data in backup - expected array of cards"
           );
         }
-
-        console.log(
-          `Successfully restored ${backupData.cards.length} cards from portable backup`
-        );
 
         return {
           cards: backupData.cards,

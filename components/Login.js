@@ -5,11 +5,14 @@ import {
   TextInput,
   TouchableOpacity,
   StatusBar,
-  SafeAreaView,
   Image,
   Alert,
-  Dimensions,
+  useWindowDimensions,
+  KeyboardAvoidingView,
+  ScrollView,
+  Platform,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { BlurView } from "expo-blur";
 import SecureStorage from "../utils/SecureStorage";
 import { UserIcon, LockIcon, CheckIcon, BiometricIcon } from "../constants";
@@ -26,7 +29,7 @@ const LoginScreen = ({ navigation }) => {
   const [biometricEnabled, setBiometricEnabled] = useState(false);
   const [biometricSupported, setBiometricSupported] = useState(false);
   const [focusedField, setFocusedField] = useState(null);
-  const screenWidth = Dimensions.get("window").width;
+  const { width: screenWidth } = useWindowDimensions();
 
   // Username lock: lock whenever an existing account is detected (with or without biometrics)
   const isUsernameLocked = isExistingUser;
@@ -107,7 +110,6 @@ const LoginScreen = ({ navigation }) => {
 
     setIsLoading(true);
     try {
-      // Gracefully handle the case where biometrics were disabled in settings
       const stillEnabled =
         await SecureStorage.isBiometricEnabled(biometricUsername);
       if (!stillEnabled) {
@@ -115,7 +117,6 @@ const LoginScreen = ({ navigation }) => {
           "Biometric Disabled",
           "Biometric login is turned off. Please use your PIN to login."
         );
-        setIsLoading(false);
         return;
       }
 
@@ -126,8 +127,6 @@ const LoginScreen = ({ navigation }) => {
         userPin: pin,
       });
     } catch (error) {
-      console.error("Biometric authentication error:", error);
-
       let errorMessage = "Please use your PIN to login";
 
       if (error.message.includes("Could not retrieve authentication data")) {
@@ -144,8 +143,9 @@ const LoginScreen = ({ navigation }) => {
       Alert.alert("Biometric Authentication Failed", errorMessage, [
         { text: "OK" },
       ]);
+    } finally {
+      setIsLoading(false);
     }
-    setIsLoading(false);
   };
 
   const handleUsernameChange = async (text) => {
@@ -335,176 +335,156 @@ const LoginScreen = ({ navigation }) => {
         }
       }
     } catch (error) {
-      console.error("Login error:", error);
       showError("An error occurred during login. Please try again.");
+    } finally {
+      setIsLoading(false);
     }
-
-    setIsLoading(false);
   };
 
   return (
     <SafeAreaView className="flex-1">
       <StatusBar barStyle="light-content" />
 
-      <View className="flex-1 items-center justify-between py-6">
-        <View className="w-full items-center justify-center">
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        style={{ flex: 1 }}
+      >
+        <ScrollView
+          contentContainerStyle={{ flexGrow: 1, alignItems: "center", paddingBottom: 40 }}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Logo */}
           <Image
             source={require("../assets/front.png")}
             resizeMode="contain"
             style={{
               width: screenWidth * 0.9,
               height: screenWidth * 0.9,
-              marginTop: 30,
-              overflow: "hidden",
+              marginTop: 24,
               borderRadius: 50,
+              overflow: "hidden",
             }}
           />
-        </View>
 
-        <Text className="text-white text-[18px] font-poppins-bold mt-4">
-          {isExistingUser ? "Welcome back!" : "Create account to continue"}
-        </Text>
+          {/* Greeting */}
+          <Text className="text-white text-[18px] font-poppins-bold mt-4 mb-2">
+            {isExistingUser ? "Welcome back!" : "Create account to continue"}
+          </Text>
 
-        {biometricEnabled && biometricUsername && (
-          <TouchableOpacity
-            onPress={handleBiometricLogin}
-            disabled={isLoading}
-            className="bg-[#00c851] rounded-full p-4 mt-4 mb-4 items-center justify-center"
+          {/* Biometric button */}
+          {biometricEnabled && biometricUsername && (
+            <TouchableOpacity
+              onPress={handleBiometricLogin}
+              disabled={isLoading}
+              className="rounded-full p-4 mt-2 mb-2 items-center justify-center"
+              style={{
+                backgroundColor: isLoading ? "#666" : "#00c851",
+                shadowColor: "#00c851",
+                shadowOffset: { width: 0, height: 4 },
+                shadowOpacity: 0.3,
+                shadowRadius: 8,
+                elevation: 8,
+              }}
+            >
+              <BiometricIcon />
+            </TouchableOpacity>
+          )}
+
+          {biometricEnabled && biometricUsername && (
+            <Text className="text-white text-sm font-poppins mb-2 opacity-60">
+              or use PIN
+            </Text>
+          )}
+
+          {/* Biometric disabled notice */}
+          {!biometricEnabled && biometricSupported && isExistingUser && (
+            <View className="items-center mb-2">
+              <BiometricIcon fill="#e74c3c" />
+              <Text className="text-[#e74c3c] text-sm font-poppins mt-1">
+                Biometric disabled by User
+              </Text>
+            </View>
+          )}
+
+          {/* Divider */}
+          <View className="w-[281px] h-[5px] bg-white rounded-full my-4" />
+
+          {/* Form card */}
+          <BlurView
+            intensity={30}
+            tint="dark"
+            className="rounded-2xl px-8 py-4 mx-6 flex flex-col justify-center items-center"
             style={{
-              backgroundColor: isLoading ? "#666" : "#00c851",
-              shadowColor: "#00c851",
-              shadowOffset: { width: 0, height: 4 },
-              shadowOpacity: 0.3,
-              shadowRadius: 8,
-              elevation: 8,
+              backgroundColor: "rgba(10, 25, 50, 0.4)",
+              borderWidth: 1,
+              borderColor: "rgba(70, 130, 180, 0.25)",
+              shadowColor: "#000",
+              shadowOffset: { width: 0, height: 8 },
+              shadowOpacity: 0.25,
+              shadowRadius: 30,
+              elevation: 12,
+              overflow: "hidden",
             }}
           >
-            <BiometricIcon />
-          </TouchableOpacity>
-        )}
-
-        {biometricEnabled && biometricUsername && (
-          <Text className="text-white text-sm font-poppins mb-4 opacity-60">
-            or use PIN
-          </Text>
-        )}
-
-        {/* Notice area for disabled biometrics when device supports it */}
-        {!biometricEnabled && biometricSupported && isExistingUser && (
-          <View className="items-center mb-2">
-            <BiometricIcon fill="#e74c3c" />
-            <Text className="text-[#e74c3c] text-sm font-poppins mt-2">
-              Biometric disabled by User
-            </Text>
-          </View>
-        )}
-
-        <View className="w-[281px] h-[5px] bg-white rounded-full mb-auto" />
-
-        <BlurView
-          intensity={30}
-          tint="dark"
-          className="rounded-2xl px-8 py-4 mb-[30px] mx-6 flex flex-col justify-center items-center"
-          style={{
-            backgroundColor: "rgba(10, 25, 50, 0.4)",
-            borderWidth: 1,
-            borderColor: "rgba(70, 130, 180, 0.25)",
-            shadowColor: "#000",
-            shadowOffset: { width: 0, height: 8 },
-            shadowOpacity: 0.25,
-            shadowRadius: 30,
-            elevation: 12,
-            overflow: "hidden",
-          }}
-        >
-          <View
-            className={`flex-row items-center rounded-[15px] mb-3 px-3 ${
-              isUsernameLocked
-                ? "bg-[#4a4a4a] border border-[#5a5a5a]"
-                : "bg-[#3b3b3b]"
-            } ${focusedField === "username" && !isUsernameLocked ? "border-2 border-white" : ""}`}
-            style={{ width: 285 }}
-          >
-            <View className="w-7 h-7 rounded-full items-center justify-center mr-2">
-              <UserIcon stroke={isUsernameLocked ? "#9ca3af" : "#b6ccd7"} />
-            </View>
-            <TextInput
-              placeholder="Username"
-              placeholderTextColor="#b6ccd7"
-              value={username}
-              onChangeText={isUsernameLocked ? undefined : handleUsernameChange}
-              autoCapitalize="none"
-              autoCorrect={false}
-              editable={!isUsernameLocked}
-              selectTextOnFocus={!isUsernameLocked}
-              className="flex-1 text-lg font-poppins ml-2"
-              onFocus={() => !isUsernameLocked && setFocusedField("username")}
-              onBlur={() => setFocusedField(null)}
-              style={{
-                height: 45,
-                color: isUsernameLocked ? "#9ca3af" : "white",
-                textAlignVertical: "center",
-                includeFontPadding: false,
-                paddingTop: 0,
-                paddingBottom: 0,
-                opacity: isUsernameLocked ? 0.8 : 1,
-              }}
-            />
-          </View>
-
-          <View
-            className={`flex-row items-center bg-[#3b3b3b] rounded-[15px] mb-3 px-3 ${
-              focusedField === "loginPin" ? "border-2 border-white" : ""
-            }`}
-            style={{ width: 285 }}
-          >
-            <View className="w-7 h-7 rounded-full items-center justify-center mr-2">
-              <LockIcon stroke="#b6ccd7" />
-            </View>
-            <TextInput
-              placeholder={
-                isExistingUser ? "Enter your PIN" : "Create PIN (4-6 digits)"
-              }
-              placeholderTextColor="#b6ccd7"
-              value={loginPin}
-              onChangeText={setLoginPin}
-              secureTextEntry
-              keyboardType="numeric"
-              maxLength={6}
-              className="flex-1 text-lg font-poppins ml-2"
-              onFocus={() => setFocusedField("loginPin")}
-              onBlur={() => setFocusedField(null)}
-              style={{
-                height: 45,
-                color: "white",
-                textAlignVertical: "center",
-                includeFontPadding: false,
-                paddingTop: 0,
-                paddingBottom: 0,
-              }}
-            />
-          </View>
-
-          {!isExistingUser && (
+            {/* Username */}
             <View
-              className={`flex-row items-center bg-[#3b3b3b] rounded-[15px] mb-4 px-3 ${
-                focusedField === "confirmPin" ? "border-2 border-white" : ""
+              className={`flex-row items-center rounded-[15px] mb-3 px-3 ${
+                isUsernameLocked
+                  ? "bg-[#4a4a4a] border border-[#5a5a5a]"
+                  : "bg-[#3b3b3b]"
+              } ${focusedField === "username" && !isUsernameLocked ? "border-2 border-white" : ""}`}
+              style={{ width: 285 }}
+            >
+              <View className="w-7 h-7 rounded-full items-center justify-center mr-2">
+                <UserIcon stroke={isUsernameLocked ? "#9ca3af" : "#b6ccd7"} />
+              </View>
+              <TextInput
+                placeholder="Username"
+                placeholderTextColor="#b6ccd7"
+                value={username}
+                onChangeText={isUsernameLocked ? undefined : handleUsernameChange}
+                autoCapitalize="none"
+                autoCorrect={false}
+                editable={!isUsernameLocked}
+                selectTextOnFocus={!isUsernameLocked}
+                className="flex-1 text-lg font-poppins ml-2"
+                onFocus={() => !isUsernameLocked && setFocusedField("username")}
+                onBlur={() => setFocusedField(null)}
+                style={{
+                  height: 45,
+                  color: isUsernameLocked ? "#9ca3af" : "white",
+                  textAlignVertical: "center",
+                  includeFontPadding: false,
+                  paddingTop: 0,
+                  paddingBottom: 0,
+                  opacity: isUsernameLocked ? 0.8 : 1,
+                }}
+              />
+            </View>
+
+            {/* PIN */}
+            <View
+              className={`flex-row items-center bg-[#3b3b3b] rounded-[15px] mb-3 px-3 ${
+                focusedField === "loginPin" ? "border-2 border-white" : ""
               }`}
               style={{ width: 285 }}
             >
               <View className="w-7 h-7 rounded-full items-center justify-center mr-2">
-                <CheckIcon stroke="#b6ccd7" />
+                <LockIcon stroke="#b6ccd7" />
               </View>
               <TextInput
-                placeholder="Confirm PIN"
+                placeholder={
+                  isExistingUser ? "Enter your PIN" : "Create PIN (4-6 digits)"
+                }
                 placeholderTextColor="#b6ccd7"
-                value={confirmPin}
-                onChangeText={setConfirmPin}
+                value={loginPin}
+                onChangeText={setLoginPin}
                 secureTextEntry
                 keyboardType="numeric"
                 maxLength={6}
                 className="flex-1 text-lg font-poppins ml-2"
-                onFocus={() => setFocusedField("confirmPin")}
+                onFocus={() => setFocusedField("loginPin")}
                 onBlur={() => setFocusedField(null)}
                 style={{
                   height: 45,
@@ -516,47 +496,83 @@ const LoginScreen = ({ navigation }) => {
                 }}
               />
             </View>
-          )}
 
-          {!isExistingUser && (
-            <BlurView
-              intensity={10}
-              tint="dark"
-              className="rounded-2xl px-4 py-3 mb-4"
-              style={{
-                backgroundColor: "rgba(30, 80, 160, 0.2)",
-                borderWidth: 1,
-                borderColor: "rgba(100, 180, 255, 0.3)",
-                shadowColor: "#000",
-                shadowOffset: { width: 0, height: 6 },
-                shadowOpacity: 0.2,
-                shadowRadius: 20,
-                elevation: 10,
-                overflow: "hidden",
-              }}
+            {/* Confirm PIN (new account only) */}
+            {!isExistingUser && (
+              <View
+                className={`flex-row items-center bg-[#3b3b3b] rounded-[15px] mb-4 px-3 ${
+                  focusedField === "confirmPin" ? "border-2 border-white" : ""
+                }`}
+                style={{ width: 285 }}
+              >
+                <View className="w-7 h-7 rounded-full items-center justify-center mr-2">
+                  <CheckIcon stroke="#b6ccd7" />
+                </View>
+                <TextInput
+                  placeholder="Confirm PIN"
+                  placeholderTextColor="#b6ccd7"
+                  value={confirmPin}
+                  onChangeText={setConfirmPin}
+                  secureTextEntry
+                  keyboardType="numeric"
+                  maxLength={6}
+                  className="flex-1 text-lg font-poppins ml-2"
+                  onFocus={() => setFocusedField("confirmPin")}
+                  onBlur={() => setFocusedField(null)}
+                  style={{
+                    height: 45,
+                    color: "white",
+                    textAlignVertical: "center",
+                    includeFontPadding: false,
+                    paddingTop: 0,
+                    paddingBottom: 0,
+                  }}
+                />
+              </View>
+            )}
+
+            {/* Encryption notice (new account only) */}
+            {!isExistingUser && (
+              <BlurView
+                intensity={10}
+                tint="dark"
+                className="rounded-2xl px-4 py-3 mb-4"
+                style={{
+                  backgroundColor: "rgba(30, 80, 160, 0.2)",
+                  borderWidth: 1,
+                  borderColor: "rgba(100, 180, 255, 0.3)",
+                  shadowColor: "#000",
+                  shadowOffset: { width: 0, height: 6 },
+                  shadowOpacity: 0.2,
+                  shadowRadius: 20,
+                  elevation: 10,
+                  overflow: "hidden",
+                }}
+              >
+                <Text className="text-center text-white text-sm font-poppins">
+                  🔒 Your card data will be encrypted with this PIN.{"\n"}
+                  Remember it safely - there's no way to recover it!
+                </Text>
+              </BlurView>
+            )}
+
+            {/* Submit button */}
+            <TouchableOpacity
+              onPress={handleLogin}
+              disabled={isLoading}
+              className={`${isLoading ? "bg-gray-600" : "bg-[#00c851]"} rounded-full py-3`}
             >
-              <Text className="text-center text-white text-sm font-poppins">
-                🔒 Your card data will be encrypted with this PIN.{"\n"}
-                Remember it safely - there's no way to recover it!
+              <Text className="text-lg text-white text-center font-poppins-bold w-[200px]">
+                {isLoading
+                  ? "PLEASE WAIT..."
+                  : isExistingUser
+                    ? "LOGIN"
+                    : "CREATE ACCOUNT"}
               </Text>
-            </BlurView>
-          )}
-
-          <TouchableOpacity
-            onPress={handleLogin}
-            disabled={isLoading}
-            className={`${isLoading ? "bg-gray-600" : "bg-[#00c851]"} rounded-full py-3`}
-          >
-            <Text className="text-lg text-white text-center font-poppins-bold w-[200px]">
-              {isLoading
-                ? "PLEASE WAIT..."
-                : isExistingUser
-                  ? "LOGIN"
-                  : "CREATE ACCOUNT"}
-            </Text>
-          </TouchableOpacity>
-        </BlurView>
-      </View>
+            </TouchableOpacity>
+          </BlurView>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 };
