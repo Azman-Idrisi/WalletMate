@@ -19,6 +19,7 @@ import { BlurView } from "expo-blur";
 import InvalidModal from "./InvalidModal";
 import SecureStorage from "../utils/SecureStorage";
 import { COLORS, FLAGS, CARD_SKINS } from "../constants";
+import detectCardBrand from "../utils/detectCardBrand";
 
 const AddCard = ({ route, navigation }) => {
   const [focusedField, setFocusedField] = useState(null);
@@ -181,16 +182,19 @@ const AddCard = ({ route, navigation }) => {
   };
 
   const handleCardNumberChange = (input) => {
-    // Remove all non-digit characters
     const raw = input.replace(/\D/g, "");
-
-    // Limit to 16 digits
     const trimmed = raw.slice(0, 16);
-
-    // Add space after every 4 digits
     const formatted = trimmed.replace(/(.{4})/g, "$1 ").trim();
 
     setCardNumber(formatted);
+
+    const detectedBrand = detectCardBrand(trimmed);
+    if (detectedBrand) {
+      const matched = FLAGS.find((f) => f.name === detectedBrand);
+      if (matched) setFlag(matched);
+    } else {
+      setFlag("");
+    }
   };
 
   const openColorModal = () => {
