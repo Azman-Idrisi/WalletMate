@@ -429,11 +429,10 @@ const LoginScreen = ({ navigation }) => {
           >
             {/* Username */}
             <View
-              className={`flex-row items-center rounded-[15px] mb-3 px-3 ${
-                isUsernameLocked
-                  ? "bg-[#4a4a4a] border border-[#5a5a5a]"
-                  : "bg-[#3b3b3b]"
-              } ${focusedField === "username" && !isUsernameLocked ? "border-2 border-white" : ""}`}
+              className={`flex-row items-center rounded-[15px] mb-3 px-3 ${isUsernameLocked
+                ? "bg-[#4a4a4a] border border-[#5a5a5a]"
+                : "bg-[#3b3b3b]"
+                } ${focusedField === "username" && !isUsernameLocked ? "border-2 border-white" : ""}`}
               style={{ width: 285 }}
             >
               <View className="w-7 h-7 rounded-full items-center justify-center mr-2">
@@ -465,9 +464,8 @@ const LoginScreen = ({ navigation }) => {
 
             {/* PIN */}
             <View
-              className={`flex-row items-center bg-[#3b3b3b] rounded-[15px] mb-3 px-3 ${
-                focusedField === "loginPin" ? "border-2 border-white" : ""
-              }`}
+              className={`flex-row items-center bg-[#3b3b3b] rounded-[15px] mb-3 px-3 ${focusedField === "loginPin" ? "border-2 border-white" : ""
+                }`}
               style={{ width: 285 }}
             >
               <View className="w-7 h-7 rounded-full items-center justify-center mr-2">
@@ -500,9 +498,8 @@ const LoginScreen = ({ navigation }) => {
             {/* Confirm PIN (new account only) */}
             {!isExistingUser && (
               <View
-                className={`flex-row items-center bg-[#3b3b3b] rounded-[15px] mb-4 px-3 ${
-                  focusedField === "confirmPin" ? "border-2 border-white" : ""
-                }`}
+                className={`flex-row items-center bg-[#3b3b3b] rounded-[15px] mb-4 px-3 ${focusedField === "confirmPin" ? "border-2 border-white" : ""
+                  }`}
                 style={{ width: 285 }}
               >
                 <View className="w-7 h-7 rounded-full items-center justify-center mr-2">

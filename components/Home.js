@@ -379,139 +379,139 @@ const Home = ({ navigation, route }) => {
   };
 
   const renderCard = ({ item }) => (
-      <SwipeableCard item={item} onDelete={handleDeleteCard}>
-        <TouchableOpacity
-          onLongPress={
-            isCardRevealed(item) ? () => handleEditCard(item) : undefined
-          }
-          delayLongPress={800}
-          activeOpacity={0.95}
+    <SwipeableCard item={item} onDelete={handleDeleteCard}>
+      <TouchableOpacity
+        onLongPress={
+          isCardRevealed(item) ? () => handleEditCard(item) : undefined
+        }
+        delayLongPress={800}
+        activeOpacity={0.95}
+      >
+        <View
+          className="rounded-[14px] overflow-hidden"
+          style={{ width: 332, height: 170 }}
         >
-          <View
-            className="rounded-[14px] overflow-hidden"
-            style={{ width: 332, height: 170 }}
-          >
-            {/* Skin image or solid color background */}
-            {item.skin && item.skin.image ? (
-              <Image
-                source={item.skin.image}
-                style={{
-                  position: "absolute",
-                  width: 332,
-                  height: 170,
-                  borderRadius: 14,
-                }}
-                resizeMode="cover"
-              />
-            ) : (
-              <View
-                style={{
-                  position: "absolute",
-                  width: 332,
-                  height: 170,
-                  backgroundColor: item.color?.color || "#49475b",
-                  borderRadius: 14,
-                }}
-              />
-            )}
+          {/* Skin image or solid color background */}
+          {item.skin && item.skin.image ? (
+            <Image
+              source={item.skin.image}
+              style={{
+                position: "absolute",
+                width: 332,
+                height: 170,
+                borderRadius: 14,
+              }}
+              resizeMode="cover"
+            />
+          ) : (
+            <View
+              style={{
+                position: "absolute",
+                width: 332,
+                height: 170,
+                backgroundColor: item.color?.color || "#49475b",
+                borderRadius: 14,
+              }}
+            />
+          )}
 
-            {/* Card content overlay */}
-            <View className="px-5 py-2" style={{ flex: 1 }}>
-              <TouchableOpacity
-                onPress={() =>
-                  isCardRevealed(item)
-                    ? handleCopyCardNumber(item.cardNumber)
-                    : toggleReveal(item)
-                }
-                activeOpacity={0.7}
-              >
-                <Text className="text-white text-[24px] mt-4 font-roboto-mono">
-                  {isCardRevealed(item)
-                    ? formatCardDisplay(item.cardNumber)
-                    : maskCardNumberShowLast4(item.cardNumber)}
-                </Text>
-              </TouchableOpacity>
+          {/* Card content overlay */}
+          <View className="px-5 py-2" style={{ flex: 1 }}>
+            <TouchableOpacity
+              onPress={() =>
+                isCardRevealed(item)
+                  ? handleCopyCardNumber(item.cardNumber)
+                  : toggleReveal(item)
+              }
+              activeOpacity={0.7}
+            >
+              <Text className="text-white text-[24px] mt-4 font-roboto-mono">
+                {isCardRevealed(item)
+                  ? formatCardDisplay(item.cardNumber)
+                  : maskCardNumberShowLast4(item.cardNumber)}
+              </Text>
+            </TouchableOpacity>
 
-              <TouchableOpacity
-                onPress={() => handleCopyCardNumber(item.name)}
-                activeOpacity={0.7}
-              >
-                <Text className="text-white mt-1 text-[16px] font-roboto-mono">
-                  {(item.name || "").toUpperCase()}
-                </Text>
-              </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => handleCopyCardNumber(item.name)}
+              activeOpacity={0.7}
+            >
+              <Text className="text-white mt-1 text-[16px] font-roboto-mono">
+                {(item.name || "").toUpperCase()}
+              </Text>
+            </TouchableOpacity>
 
-              <View className="flex-1 mt-10 relative">
-                <View className="flex-row gap-20">
-                  {/* Column 1: VALID THRU */}
-                  <View className="flex-col">
-                    <Text className="text-white text-[12px]">VALID THRU</Text>
-                    <TouchableOpacity
-                      onPress={() =>
-                        isCardRevealed(item)
-                          ? handleCopyCardNumber(item.validThru)
-                          : toggleReveal(item)
-                      }
-                      activeOpacity={0.7}
-                    >
-                      <Text className="text-white text-[12px]">
-                        {isCardRevealed(item)
-                          ? item.validThru
-                          : (item.validThru || "").replace(/\d/g, "•")}
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-
-                  {/* Column 2: CVV */}
-                  <View className="flex-col">
-                    <Text className="text-white text-[12px]">CVV</Text>
-                    <TouchableOpacity
-                      onPress={() =>
-                        isCardRevealed(item)
-                          ? handleCopyCardNumber(item.cvv)
-                          : toggleReveal(item)
-                      }
-                      activeOpacity={0.7}
-                    >
-                      <Text className="text-white text-[12px]">
-                        {isCardRevealed(item)
-                          ? item.cvv
-                          : (item.cvv || "").replace(/\d/g, "•")}
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-
-                {/* Eye icon to toggle reveal */}
-                <View style={{ position: "absolute", right: 70, top: -1 }}>
+            <View className="flex-1 mt-10 relative">
+              <View className="flex-row gap-20">
+                {/* Column 1: VALID THRU */}
+                <View className="flex-col">
+                  <Text className="text-white text-[12px]">VALID THRU</Text>
                   <TouchableOpacity
-                    onPress={() => toggleReveal(item)}
+                    onPress={() =>
+                      isCardRevealed(item)
+                        ? handleCopyCardNumber(item.validThru)
+                        : toggleReveal(item)
+                    }
                     activeOpacity={0.7}
-                    style={{
-                      backgroundColor: "rgba(0,0,0,0.25)",
-                      padding: 6,
-                      borderRadius: 12,
-                    }}
                   >
-                    <EyeIcon open={isCardRevealed(item)} stroke="#ffffff" />
+                    <Text className="text-white text-[12px]">
+                      {isCardRevealed(item)
+                        ? item.validThru
+                        : (item.validThru || "").replace(/\d/g, "•")}
+                    </Text>
                   </TouchableOpacity>
                 </View>
 
-                {/* Flag logo positioned absolutely at the right */}
-                <View style={{ position: "absolute", right: 2, top: -12 }}>
-                  {item.flag && item.flag.image && (
-                    <Image
-                      source={item.flag.image}
-                      className="w-16 h-16"
-                      style={{ resizeMode: "contain" }}
-                    />
-                  )}
+                {/* Column 2: CVV */}
+                <View className="flex-col">
+                  <Text className="text-white text-[12px]">CVV</Text>
+                  <TouchableOpacity
+                    onPress={() =>
+                      isCardRevealed(item)
+                        ? handleCopyCardNumber(item.cvv)
+                        : toggleReveal(item)
+                    }
+                    activeOpacity={0.7}
+                  >
+                    <Text className="text-white text-[12px]">
+                      {isCardRevealed(item)
+                        ? item.cvv
+                        : (item.cvv || "").replace(/\d/g, "•")}
+                    </Text>
+                  </TouchableOpacity>
                 </View>
               </View>
-            </View>{/* end card content overlay */}
-          </View>{/* end outer card container */}
-        </TouchableOpacity>
-      </SwipeableCard>
+
+              {/* Eye icon to toggle reveal */}
+              <View style={{ position: "absolute", right: 70, top: -1 }}>
+                <TouchableOpacity
+                  onPress={() => toggleReveal(item)}
+                  activeOpacity={0.7}
+                  style={{
+                    backgroundColor: "rgba(0,0,0,0.25)",
+                    padding: 6,
+                    borderRadius: 12,
+                  }}
+                >
+                  <EyeIcon open={isCardRevealed(item)} stroke="#ffffff" />
+                </TouchableOpacity>
+              </View>
+
+              {/* Flag logo positioned absolutely at the right */}
+              <View style={{ position: "absolute", right: 2, top: -12 }}>
+                {item.flag && item.flag.image && (
+                  <Image
+                    source={item.flag.image}
+                    className="w-16 h-16"
+                    style={{ resizeMode: "contain" }}
+                  />
+                )}
+              </View>
+            </View>
+          </View>{/* end card content overlay */}
+        </View>{/* end outer card container */}
+      </TouchableOpacity>
+    </SwipeableCard>
   );
 
   // Check authentication before rendering
@@ -605,6 +605,8 @@ const Home = ({ navigation, route }) => {
               )}
             </ScrollView>
           )}
+
+
           <View className="items-center justify-center pb-2 mt-2">
             <TouchableOpacity
               className="bg-[#304c71] w-[130px] h-[54px] rounded-full items-center justify-center"
@@ -618,6 +620,8 @@ const Home = ({ navigation, route }) => {
               <AddIcon stroke="#b6ccd7" />
             </TouchableOpacity>
           </View>
+
+
         </View>
       </View>
 
