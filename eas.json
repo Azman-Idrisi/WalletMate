@@ -1,8 +1,8 @@
 {
   "cli": {
-    "version": ">= 16.16.0",
-    "appVersionSource": "remote"
-  },
+  "version": ">=18.11.0",
+  "appVersionSource": "remote"
+},
   "build": {
     "development": {
       "developmentClient": true,

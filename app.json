@@ -6,21 +6,13 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
-
-    "splash": {
-      "image": "./assets/splash-icon.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
-    },
-
     "ios": {
       "supportsTablet": true,
       "infoPlist": {
-        "NSCameraUsageDescription": "This app needs access to camera to take profile pictures.",
-        "NSPhotoLibraryUsageDescription": "This app needs access to photo library to select profile pictures."
+        "NSCameraUsageDescription": "This app needs access to the camera to take profile pictures.",
+        "NSPhotoLibraryUsageDescription": "This app needs access to the photo library to select profile pictures."
       }
     },
-
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
@@ -28,18 +20,23 @@
       },
       "softwareKeyboardLayoutMode": "pan",
       "permissions": [
-        "android.permission.CAMERA",
-        "android.permission.READ_EXTERNAL_STORAGE"
+        "android.permission.CAMERA"
       ],
       "package": "com.azman_idrisi.WalletMate"
     },
-
     "web": {
-      "favicon": "./assets/icon.png",
-      "bundler": "metro"
+      "bundler": "metro",
+      "favicon": "./assets/icon.png"
     },
-
     "plugins": [
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "resizeMode": "contain",
+          "backgroundColor": "#ffffff"
+        }
+      ],
       [
         "expo-image-picker",
         {
@@ -50,9 +47,9 @@
       "expo-local-authentication",
       "expo-secure-store",
       "expo-font",
-      "expo-sharing"
+      "expo-sharing",
+      "expo-status-bar"
     ],
-
     "extra": {
       "eas": {
         "projectId": "d9190351-b04f-4bb4-9d14-88649d418cbd"
