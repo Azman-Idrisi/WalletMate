@@ -5,141 +5,347 @@ import {
   StatusBar,
   Image,
   TextInput,
-  TouchableOpacity,
+  Pressable,
   ScrollView,
   Alert,
   Animated,
   Modal,
+  LayoutAnimation,
+  AccessibilityInfo,
+  ActivityIndicator,
+  useWindowDimensions,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as Clipboard from "expo-clipboard";
 import { PanGestureHandler, State } from "react-native-gesture-handler";
+import Svg, { Defs, LinearGradient, Stop, Rect } from "react-native-svg";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import SecureStorage from "../utils/SecureStorage";
 
 import Welcome from "./Welcome";
 import InvalidModal from "./InvalidModal";
-import { SearchIcon, AddIcon, DeleteIcon, EyeIcon } from "../constants";
+import { CARD_SKINS, FLAGS } from "../constants";
+import { TYPE, CARD_INK, CARD_MICRO } from "../constants/typography";
 
-const SwipeableCard = ({ item, onDelete, children }) => {
-  const translateX = React.useRef(new Animated.Value(0)).current;
+// Same palette as AddCard: derived from the app background (#101026), accent is the app's green.
+const ACCENT = "#00c851";
+const DANGER = "#e5484d";
+const SURFACE = "rgba(255,255,255,0.05)";
+const HAIRLINE = "rgba(255,255,255,0.08)";
+const MUTED = "#b6ccd7";
+const PLACEHOLDER = "#8797ab";
+const SHEET = "#17172f";
+const CTA_INK = "#04210e";
 
-  const onGestureEvent = Animated.event(
-    [{ nativeEvent: { translationX: translateX } }],
-    {
-      useNativeDriver: false,
-      listener: (event) => {
-        const { translationX } = event.nativeEvent;
-        // Only allow left swipe (negative values) and limit the distance
-        if (translationX > 0) {
-          translateX.setValue(0);
-        } else if (translationX < -80) {
-          // Limit swipe distance to maximum of 80px
-          translateX.setValue(-80);
-        }
-      },
-    }
+// Revealed details mask themselves again after this long
+const AUTO_HIDE_MS = 30000;
+
+const GESTURES = [
+  { icon: "gesture-tap", label: "Tap to unlock" },
+  { icon: "gesture-swipe-right", label: "Edit" },
+  { icon: "gesture-swipe-left", label: "Delete" },
+];
+
+// Saved cards hold require() asset ids, which change between app builds.
+// Re-resolve skin and brand from the bundled lists by their stable id/name so updates never show a stale image.
+const normalizeCard = (card) => ({
+  ...card,
+  skin: CARD_SKINS.find((s) => s.id === card.skin?.id) || null,
+  flag: FLAGS.find((f) => f.name === card.flag?.name) || null,
+});
+
+const maskCardNumberShowLast4 = (cardNumber) => {
+  const digits = (cardNumber || "").replace(/\D/g, "");
+  if (!digits) return "";
+  const maskedLen = Math.max(digits.length - 4, 0);
+  const masked = "•".repeat(maskedLen) + digits.slice(-4);
+  return masked.replace(/(.{4})/g, "$1 ").trim();
+};
+
+const lastFour = (cardNumber) => (cardNumber || "").replace(/\D/g, "").slice(-4);
+
+// A detail on the card face: tapping copies it once the card is revealed.
+// While masked it stays inert so the tap falls through to the card and unlocks it.
+const CardField = ({ revealed, onCopy, value, label, children }) =>
+  revealed ? (
+    <Pressable
+      onPress={() => onCopy(value, label)}
+      hitSlop={6}
+      accessibilityRole="button"
+      accessibilityLabel={`Copy ${label.toLowerCase()}`}
+    >
+      {children}
+    </Pressable>
+  ) : (
+    <View>{children}</View>
   );
 
-  const onHandlerStateChange = (event) => {
-    if (event.nativeEvent.state === State.END) {
-      const { translationX } = event.nativeEvent;
+// Swipe left to delete, right to edit. The colored panel behind only appears while dragging,
+// and releasing past the threshold springs the card home before the action runs.
+const SwipeableCard = ({ width, height, onSwipeLeft, onSwipeRight, children }) => {
+  const translateX = useRef(new Animated.Value(0)).current;
+  const maxDrag = width * 0.4;
+  const threshold = width * 0.25;
 
-      if (translationX < -40) {
-        // Small swipe threshold - trigger delete with confirmation
+  const dragX = translateX.interpolate({
+    inputRange: [-maxDrag, maxDrag],
+    outputRange: [-maxDrag, maxDrag],
+    extrapolate: "clamp",
+  });
+  const deleteOpacity = translateX.interpolate({
+    inputRange: [-threshold, -8, 0],
+    outputRange: [1, 0.6, 0],
+    extrapolate: "clamp",
+  });
+  const editOpacity = translateX.interpolate({
+    inputRange: [0, 8, threshold],
+    outputRange: [0, 0.6, 1],
+    extrapolate: "clamp",
+  });
 
-        // First, snap back to original position
-        Animated.spring(translateX, {
-          toValue: 0,
-          useNativeDriver: false,
-          tension: 100,
-          friction: 8,
-        }).start();
+  const onGestureEvent = Animated.event([{ nativeEvent: { translationX: translateX } }], {
+    useNativeDriver: true,
+  });
 
-        // Then trigger delete confirmation
-        onDelete(item);
-      } else {
-        // Snap back to original position
-        Animated.spring(translateX, {
-          toValue: 0,
-          useNativeDriver: false,
-          tension: 100,
-          friction: 8,
-        }).start();
-      }
-    }
+  const onHandlerStateChange = ({ nativeEvent }) => {
+    if (nativeEvent.state !== State.END && nativeEvent.state !== State.CANCELLED) return;
+    const { translationX } = nativeEvent;
+    Animated.spring(translateX, {
+      toValue: 0,
+      useNativeDriver: true,
+      tension: 120,
+      friction: 9,
+    }).start();
+    if (nativeEvent.state !== State.END) return;
+    if (translationX < -threshold) onSwipeLeft();
+    else if (translationX > threshold) onSwipeRight();
+  };
+
+  // Inset a few px so the panels can never peek past the card edge at rest
+  const panel = {
+    position: "absolute",
+    top: 3,
+    bottom: 3,
+    left: 3,
+    right: 3,
+    borderRadius: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 28,
+    gap: 8,
   };
 
   return (
-    <View style={{ marginBottom: 16, width: 332 }}>
-      {/* Delete Background - Red gradient that appears when swiping */}
-      <View
-        style={{
-          position: "absolute",
-          left: 0,
-          top: 0,
-          right: 0,
-          height: 170,
-          backgroundColor: "#e74c3c",
-          borderRadius: 14,
-          justifyContent: "center",
-          alignItems: "flex-end",
-          paddingRight: 20,
-          zIndex: 1,
-        }}
+    <View style={{ width, height }}>
+      <Animated.View
+        pointerEvents="none"
+        style={{ ...panel, backgroundColor: ACCENT, justifyContent: "flex-start", opacity: editOpacity }}
       >
-        <DeleteIcon stroke="#ffffff" />
-        <Text
-          style={{
-            color: "white",
-            marginTop: 8,
-            fontSize: 12,
-            fontWeight: "bold",
-          }}
-        >
-          DELETE
+        <MaterialCommunityIcons name="pencil-outline" size={22} color={CTA_INK} />
+        <Text maxFontSizeMultiplier={1.3} style={{ ...TYPE.secondary, color: CTA_INK }}>
+          Edit
         </Text>
-      </View>
+      </Animated.View>
+      <Animated.View
+        pointerEvents="none"
+        style={{ ...panel, backgroundColor: DANGER, justifyContent: "flex-end", opacity: deleteOpacity }}
+      >
+        <Text maxFontSizeMultiplier={1.3} style={{ ...TYPE.secondary, color: "#ffffff" }}>
+          Delete
+        </Text>
+        <MaterialCommunityIcons name="trash-can-outline" size={22} color="#ffffff" />
+      </Animated.View>
 
-      {/* Card */}
       <PanGestureHandler
         onGestureEvent={onGestureEvent}
         onHandlerStateChange={onHandlerStateChange}
-        activeOffsetX={[-5, 0]} // Only allow left swipe with smaller threshold
-        failOffsetY={[-5, 5]}
+        activeOffsetX={[-12, 12]}
+        failOffsetY={[-10, 10]}
       >
-        <Animated.View
-          style={{
-            transform: [{ translateX }],
-
-            zIndex: 2,
-            backgroundColor: "transparent",
-          }}
-        >
-          {children}
-        </Animated.View>
+        <Animated.View style={{ transform: [{ translateX: dragX }] }}>{children}</Animated.View>
       </PanGestureHandler>
     </View>
+  );
+};
+
+// Brand art ships as card-shaped badges, but some files (RuPay) pad the badge inside a square canvas.
+// Crop every source to the badge's own aspect so all brands render at the same visual size.
+const BADGE_W = 60;
+const BADGE_ASPECT = 1.586;
+const BrandBadge = ({ source }) => {
+  const { width = 1, height = 1 } = Image.resolveAssetSource(source) || {};
+  const boxH = Math.round(BADGE_W / BADGE_ASPECT);
+  const imgH = Math.round(BADGE_W / (width / height));
+  return (
+    <View
+      style={{
+        width: BADGE_W,
+        height: boxH,
+        borderRadius: 6,
+        overflow: "hidden",
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      <Image source={source} style={{ width: BADGE_W, height: imgH }} resizeMode="stretch" />
+    </View>
+  );
+};
+
+// The card face. Layout and type tokens mirror the AddCard live preview so a saved card looks like what was built.
+const WalletCard = ({ item, index, width, height, revealed, onPress, onCopy, onLongPress }) => {
+  const skinImage = item.skin?.image;
+  const numberText = revealed ? item.cardNumber : maskCardNumberShowLast4(item.cardNumber);
+  const expiryText = revealed ? item.validThru : (item.validThru || "").replace(/\d/g, "•");
+  const cvvText = revealed ? item.cvv : (item.cvv || "").replace(/\d/g, "•");
+
+  return (
+    <Pressable
+      onPress={onPress}
+      onLongPress={onLongPress}
+      delayLongPress={600}
+      accessibilityRole="button"
+      accessibilityLabel={`${item.name || "Card"}, ending in ${lastFour(item.cardNumber)}`}
+      accessibilityHint={
+        revealed
+          ? "Tap a detail to copy it. Swipe right to edit, left to delete"
+          : "Tap to unlock card details"
+      }
+      style={{
+        width,
+        height,
+        borderRadius: 18,
+        // Skinned cards keep a saved color too (AddCard defaults to Claret); painting it under the art
+        // bled a red rim around every skin, so a skin sits on the screen navy instead.
+        // Without a skin, the card uses its own color, never a dark placeholder.
+        backgroundColor: skinImage ? "#101026" : item.color?.color || "#49475b",
+        shadowColor: "#000",
+        shadowOffset: { width: 0, height: 10 },
+        shadowOpacity: 0.35,
+        shadowRadius: 18,
+        elevation: 8,
+      }}
+    >
+      <View
+        style={{
+          flex: 1,
+          borderRadius: 18,
+          overflow: "hidden",
+        }}
+      >
+        {skinImage && (
+          <Image source={skinImage} style={{ position: "absolute", width, height }} resizeMode="cover" />
+        )}
+        <Svg width={width} height={height} style={{ position: "absolute" }}>
+          <Defs>
+            <LinearGradient id={`sheen${index}`} x1="0" y1="0" x2="1" y2="1">
+              <Stop offset="0" stopColor="#ffffff" stopOpacity="0.22" />
+              <Stop offset="0.5" stopColor="#ffffff" stopOpacity="0" />
+              <Stop offset="1" stopColor="#000000" stopOpacity="0.22" />
+            </LinearGradient>
+          </Defs>
+          <Rect width={width} height={height} fill={`url(#sheen${index})`} />
+        </Svg>
+
+        <View className="flex-1 justify-between" style={{ paddingHorizontal: 20, paddingVertical: 16 }}>
+          <View className="flex-row items-center justify-between" style={{ height: 38 }}>
+            <Text
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.15}
+              style={{ ...TYPE.cardValue, ...CARD_INK, flex: 1, marginRight: 12 }}
+            >
+              {(item.name || "").toUpperCase()}
+            </Text>
+            {item.flag?.image && <BrandBadge source={item.flag.image} />}
+          </View>
+
+          <View className="flex-row items-center gap-2">
+            <MaterialCommunityIcons name="integrated-circuit-chip" size={32} color="#e9d8a6" />
+            <MaterialCommunityIcons name="contactless-payment" size={20} color="rgba(255,255,255,0.85)" />
+          </View>
+
+          <CardField
+            revealed={revealed}
+            onCopy={onCopy}
+            value={(item.cardNumber || "").replace(/\s/g, "")}
+            label="Card number"
+          >
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              maxFontSizeMultiplier={1.15}
+              style={{ ...TYPE.cardNumber, ...CARD_INK, fontSize: Math.round(width * 0.064) }}
+            >
+              {numberText}
+            </Text>
+          </CardField>
+
+          <View className="flex-row items-end gap-8">
+            <CardField revealed={revealed} onCopy={onCopy} value={item.validThru} label="Expiry date">
+              <Text maxFontSizeMultiplier={1.15} style={CARD_MICRO}>VALID THRU</Text>
+              <Text maxFontSizeMultiplier={1.15} style={{ ...TYPE.cardValue, ...CARD_INK }}>
+                {expiryText}
+              </Text>
+            </CardField>
+            <CardField revealed={revealed} onCopy={onCopy} value={item.cvv} label="Security code">
+              <Text maxFontSizeMultiplier={1.15} style={CARD_MICRO}>CVV</Text>
+              <Text maxFontSizeMultiplier={1.15} style={{ ...TYPE.cardValue, ...CARD_INK }}>
+                {cvvText}
+              </Text>
+            </CardField>
+          </View>
+        </View>
+        {/* Rim drawn above the art: a light hairline edge on every card, whatever its skin */}
+        <View
+          pointerEvents="none"
+          style={{
+            position: "absolute",
+            top: 0,
+            bottom: 0,
+            left: 0,
+            right: 0,
+            borderRadius: 18,
+            borderWidth: 1,
+            borderColor: "rgba(255,255,255,0.14)",
+          }}
+        />
+      </View>
+    </Pressable>
   );
 };
 
 const Home = ({ navigation, route }) => {
   const [cards, setCards] = useState([]);
   const [searchQuery, setSearchQuery] = useState("");
+  const [searchFocused, setSearchFocused] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [showCopiedMessage, setShowCopiedMessage] = useState(false);
-  const copiedOpacity = useRef(new Animated.Value(0)).current;
-  const { username, newCard, allCards, userPin } = route.params || {};
+  const [toastText, setToastText] = useState(null);
+  const toastAnim = useRef(new Animated.Value(0)).current;
+  const toastTimer = useRef(null);
+  const { username, userPin } = route.params || {};
+  const { width: screenWidth } = useWindowDimensions();
+  const cardWidth = Math.min(screenWidth - 40, 380);
+  const cardHeight = Math.round(cardWidth / 1.586); // ID-1 bank card aspect ratio
 
   const [confirmDeleteVisible, setConfirmDeleteVisible] = useState(false);
   const [cardToDelete, setCardToDelete] = useState(null);
 
   const [revealedCards, setRevealedCards] = useState({});
+  const hideTimers = useRef({});
   const getCardKey = (card) => card.id || card.cardNumber || card.name;
   const isCardRevealed = (card) => !!revealedCards[getCardKey(card)];
   const [biometricEnabled, setBiometricEnabled] = useState(false);
   const [pinPromptVisible, setPinPromptVisible] = useState(false);
   const [pinInput, setPinInput] = useState("");
-  const [pendingRevealCard, setPendingRevealCard] = useState(null);
+  // { card, action } waiting on the PIN prompt; action runs after a successful unlock
+  const [pendingUnlock, setPendingUnlock] = useState(null);
+
+  const [reduceMotion, setReduceMotion] = useState(false);
+  useEffect(() => {
+    AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion);
+    const sub = AccessibilityInfo.addEventListener("reduceMotionChanged", setReduceMotion);
+    return () => sub.remove();
+  }, []);
 
   // Load whether biometric is enabled for this user
   useEffect(() => {
@@ -160,19 +366,35 @@ const Home = ({ navigation, route }) => {
     };
   }, [username]);
 
-  const toggleReveal = async (card) => {
+  const hideAll = () => {
+    Object.values(hideTimers.current).forEach(clearTimeout);
+    hideTimers.current = {};
+    setRevealedCards({});
+  };
+
+  const markRevealed = (card) => {
     const key = getCardKey(card);
-    if (revealedCards[key]) {
+    clearTimeout(hideTimers.current[key]);
+    hideTimers.current[key] = setTimeout(() => {
+      delete hideTimers.current[key];
       setRevealedCards((prev) => ({ ...prev, [key]: false }));
+    }, AUTO_HIDE_MS);
+    setRevealedCards((prev) => ({ ...prev, [key]: true }));
+  };
+
+  // Card details stay masked until the user proves it's them: biometrics if enabled, PIN otherwise
+  const runUnlocked = async (card, action) => {
+    if (isCardRevealed(card)) {
+      action?.();
       return;
     }
     try {
       if (biometricEnabled) {
         await SecureStorage.authenticateWithBiometrics(username);
-        setRevealedCards((prev) => ({ ...prev, [key]: true }));
+        markRevealed(card);
+        action?.();
       } else {
-        // Prompt for PIN before revealing when biometrics are disabled
-        setPendingRevealCard(card);
+        setPendingUnlock({ card, action });
         setPinInput("");
         setPinPromptVisible(true);
       }
@@ -188,11 +410,12 @@ const Home = ({ navigation, route }) => {
     try {
       const isValid = await SecureStorage.validateUserPin(username, pinInput);
       if (isValid) {
-        const key = getCardKey(pendingRevealCard);
-        setRevealedCards((prev) => ({ ...prev, [key]: true }));
+        const { card, action } = pendingUnlock || {};
+        if (card) markRevealed(card);
         setPinPromptVisible(false);
         setPinInput("");
-        setPendingRevealCard(null);
+        setPendingUnlock(null);
+        action?.();
       } else {
         Alert.alert("Invalid PIN", "The PIN you entered is incorrect.");
       }
@@ -204,14 +427,14 @@ const Home = ({ navigation, route }) => {
   const handleCancelPinReveal = () => {
     setPinPromptVisible(false);
     setPinInput("");
-    setPendingRevealCard(null);
+    setPendingUnlock(null);
   };
 
   // Load cards on mount and on focus; if AddCard passed allCards via params, use them directly
   useEffect(() => {
     if (!username || !userPin) return;
     if (route.params?.allCards) {
-      setCards(route.params.allCards);
+      setCards(route.params.allCards.map(normalizeCard));
       navigation.setParams({ allCards: undefined, newCard: undefined });
     } else {
       loadCards();
@@ -226,6 +449,20 @@ const Home = ({ navigation, route }) => {
     });
     return unsubscribe;
   }, [navigation, username, userPin]);
+
+  // Leaving the screen re-masks everything
+  useEffect(() => {
+    const unsubscribe = navigation.addListener("blur", hideAll);
+    return unsubscribe;
+  }, [navigation]);
+
+  useEffect(
+    () => () => {
+      clearTimeout(toastTimer.current);
+      Object.values(hideTimers.current).forEach(clearTimeout);
+    },
+    []
+  );
 
   const loadCards = async () => {
     if (!userPin) {
@@ -268,7 +505,7 @@ const Home = ({ navigation, route }) => {
         }
       }
 
-      setCards(loadedCards);
+      setCards(loadedCards.map(normalizeCard));
     } catch (error) {
       console.error("Error loading cards:", error);
       if (error.message.includes("invalid PIN")) {
@@ -284,24 +521,6 @@ const Home = ({ navigation, route }) => {
     setIsLoading(false);
   };
 
-  const saveCards = async (cardsToSave) => {
-    if (!userPin) {
-      Alert.alert("Error", "Authentication required. Please login again.");
-      navigation.reset({
-        index: 0,
-        routes: [{ name: "Login" }],
-      });
-      return;
-    }
-
-    try {
-      // Use PIN-protected storage
-      await SecureStorage.saveCardsWithPin(username, userPin, cardsToSave);
-    } catch (error) {
-      Alert.alert("Error", "Failed to save cards. Please try again.");
-    }
-  };
-
   // Memoized filtered cards for better performance
   const filteredCards = React.useMemo(() => {
     if (!searchQuery.trim()) return cards;
@@ -314,17 +533,11 @@ const Home = ({ navigation, route }) => {
     });
   }, [cards, searchQuery]);
 
-  const formatCardDisplay = (cardNumber) => {
-    return `${cardNumber}`;
-  };
-
-  const maskCardNumberShowLast4 = (cardNumber) => {
-    const digits = (cardNumber || "").replace(/\D/g, "");
-    if (!digits) return "";
-    const maskedLen = Math.max(digits.length - 4, 0);
-    const masked = "•".repeat(maskedLen) + digits.slice(-4);
-    return masked.replace(/(.{4})/g, "$1 ").trim();
-  };
+  const openAddCard = () =>
+    navigation.navigate("AddCard", {
+      username: username,
+      userPin: userPin,
+    });
 
   const handleEditCard = (card) => {
     navigation.navigate("AddCard", {
@@ -344,6 +557,9 @@ const Home = ({ navigation, route }) => {
     try {
       const updatedCards = cards.filter((c) => c.id !== cardToDelete.id);
       await SecureStorage.saveCardsWithPin(username, userPin, updatedCards);
+      if (!reduceMotion) {
+        LayoutAnimation.configureNext(LayoutAnimation.create(240, "easeInEaseOut", "opacity"));
+      }
       setCards(updatedCards);
     } catch (error) {
       Alert.alert("Error", "Failed to delete card. Please try again.");
@@ -353,174 +569,36 @@ const Home = ({ navigation, route }) => {
     }
   };
 
-  const handleCopyCardNumber = async (cardNumber) => {
-    await Clipboard.setStringAsync(cardNumber);
-
-    // Show the copied message with animation
-    setShowCopiedMessage(true);
-
-    // Fade in
-    Animated.timing(copiedOpacity, {
+  const showToast = (text) => {
+    clearTimeout(toastTimer.current);
+    setToastText(text);
+    Animated.timing(toastAnim, {
       toValue: 1,
-      duration: 200,
+      duration: reduceMotion ? 0 : 200,
       useNativeDriver: true,
-    }).start(() => {
-      // After fade in, wait and then fade out
-      setTimeout(() => {
-        Animated.timing(copiedOpacity, {
-          toValue: 0,
-          duration: 300,
-          useNativeDriver: true,
-        }).start(() => {
-          setShowCopiedMessage(false);
-        });
-      }, 1000);
-    });
+    }).start();
+    toastTimer.current = setTimeout(() => {
+      Animated.timing(toastAnim, {
+        toValue: 0,
+        duration: reduceMotion ? 0 : 250,
+        useNativeDriver: true,
+      }).start(() => setToastText(null));
+    }, 1400);
   };
 
-  const renderCard = ({ item }) => (
-      <SwipeableCard item={item} onDelete={handleDeleteCard}>
-        <TouchableOpacity
-          onLongPress={
-            isCardRevealed(item) ? () => handleEditCard(item) : undefined
-          }
-          delayLongPress={800}
-          activeOpacity={0.95}
-        >
-          <View
-            className="rounded-[14px] overflow-hidden"
-            style={{ width: 332, height: 170 }}
-          >
-            {/* Skin image or solid color background */}
-            {item.skin && item.skin.image ? (
-              <Image
-                source={item.skin.image}
-                style={{
-                  position: "absolute",
-                  width: 332,
-                  height: 170,
-                  borderRadius: 14,
-                }}
-                resizeMode="cover"
-              />
-            ) : (
-              <View
-                style={{
-                  position: "absolute",
-                  width: 332,
-                  height: 170,
-                  backgroundColor: item.color?.color || "#49475b",
-                  borderRadius: 14,
-                }}
-              />
-            )}
-
-            {/* Card content overlay */}
-            <View className="px-5 py-2" style={{ flex: 1 }}>
-              <TouchableOpacity
-                onPress={() =>
-                  isCardRevealed(item)
-                    ? handleCopyCardNumber(item.cardNumber)
-                    : toggleReveal(item)
-                }
-                activeOpacity={0.7}
-              >
-                <Text className="text-white text-[24px] mt-4 font-roboto-mono">
-                  {isCardRevealed(item)
-                    ? formatCardDisplay(item.cardNumber)
-                    : maskCardNumberShowLast4(item.cardNumber)}
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                onPress={() => handleCopyCardNumber(item.name)}
-                activeOpacity={0.7}
-              >
-                <Text className="text-white mt-1 text-[16px] font-roboto-mono">
-                  {(item.name || "").toUpperCase()}
-                </Text>
-              </TouchableOpacity>
-
-              <View className="flex-1 mt-10 relative">
-                <View className="flex-row gap-20">
-                  {/* Column 1: VALID THRU */}
-                  <View className="flex-col">
-                    <Text className="text-white text-[12px]">VALID THRU</Text>
-                    <TouchableOpacity
-                      onPress={() =>
-                        isCardRevealed(item)
-                          ? handleCopyCardNumber(item.validThru)
-                          : toggleReveal(item)
-                      }
-                      activeOpacity={0.7}
-                    >
-                      <Text className="text-white text-[12px]">
-                        {isCardRevealed(item)
-                          ? item.validThru
-                          : (item.validThru || "").replace(/\d/g, "•")}
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-
-                  {/* Column 2: CVV */}
-                  <View className="flex-col">
-                    <Text className="text-white text-[12px]">CVV</Text>
-                    <TouchableOpacity
-                      onPress={() =>
-                        isCardRevealed(item)
-                          ? handleCopyCardNumber(item.cvv)
-                          : toggleReveal(item)
-                      }
-                      activeOpacity={0.7}
-                    >
-                      <Text className="text-white text-[12px]">
-                        {isCardRevealed(item)
-                          ? item.cvv
-                          : (item.cvv || "").replace(/\d/g, "•")}
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-
-                {/* Eye icon to toggle reveal */}
-                <View style={{ position: "absolute", right: 70, top: -1 }}>
-                  <TouchableOpacity
-                    onPress={() => toggleReveal(item)}
-                    activeOpacity={0.7}
-                    style={{
-                      backgroundColor: "rgba(0,0,0,0.25)",
-                      padding: 6,
-                      borderRadius: 12,
-                    }}
-                  >
-                    <EyeIcon open={isCardRevealed(item)} stroke="#ffffff" />
-                  </TouchableOpacity>
-                </View>
-
-                {/* Flag logo positioned absolutely at the right */}
-                <View style={{ position: "absolute", right: 2, top: -12 }}>
-                  {item.flag && item.flag.image && (
-                    <Image
-                      source={item.flag.image}
-                      className="w-16 h-16"
-                      style={{ resizeMode: "contain" }}
-                    />
-                  )}
-                </View>
-              </View>
-            </View>{/* end card content overlay */}
-          </View>{/* end outer card container */}
-        </TouchableOpacity>
-      </SwipeableCard>
-  );
+  const copyValue = async (value, label) => {
+    if (!value) return;
+    await Clipboard.setStringAsync(value);
+    showToast(`${label} copied`);
+  };
 
   // Check authentication before rendering
   if (!userPin) {
     return (
       <SafeAreaView className="flex-1">
         <StatusBar barStyle="light-content" />
-        <View className="flex-1 items-center justify-center">
-          <Text className="text-white text-lg font-poppins">
+        <View className="flex-1 items-center justify-center px-8">
+          <Text style={{ ...TYPE.body, color: MUTED, textAlign: "center" }}>
             Authentication required. Redirecting to login...
           </Text>
         </View>
@@ -528,108 +606,248 @@ const Home = ({ navigation, route }) => {
     );
   }
 
+  const isSearching = searchQuery.trim().length > 0;
+
+  const renderList = () => (
+    <View style={{ gap: 16 }}>
+      {filteredCards.map((item, index) => (
+        <SwipeableCard
+          key={item.id || index.toString()}
+          width={cardWidth}
+          height={cardHeight}
+          onSwipeLeft={() => handleDeleteCard(item)}
+          onSwipeRight={() => runUnlocked(item, () => handleEditCard(item))}
+        >
+          <WalletCard
+            item={item}
+            index={index}
+            width={cardWidth}
+            height={cardHeight}
+            revealed={isCardRevealed(item)}
+            onPress={isCardRevealed(item) ? undefined : () => runUnlocked(item)}
+            onCopy={copyValue}
+            onLongPress={() => runUnlocked(item, () => handleEditCard(item))}
+          />
+        </SwipeableCard>
+      ))}
+    </View>
+  );
+
+  const renderEmpty = () =>
+    isSearching ? (
+      <View className="items-center pt-16 px-6">
+        <MaterialCommunityIcons name="card-search-outline" size={32} color={MUTED} />
+        <Text className="mt-4 text-center" maxFontSizeMultiplier={1.4} style={{ ...TYPE.heading, color: "#ffffff" }}>
+          No cards match "{searchQuery.trim()}"
+        </Text>
+        <Text className="mt-1.5 text-center" maxFontSizeMultiplier={1.4} style={{ ...TYPE.body, color: MUTED }}>
+          Try the name on the card or its last 4 digits.
+        </Text>
+      </View>
+    ) : (
+      <View
+        className="items-center justify-center px-8"
+        style={{
+          width: cardWidth,
+          minHeight: cardHeight,
+          borderRadius: 18,
+          borderWidth: 1.5,
+          borderStyle: "dashed",
+          borderColor: "rgba(255,255,255,0.18)",
+          paddingVertical: 24,
+        }}
+      >
+        <MaterialCommunityIcons name="credit-card-plus-outline" size={30} color={MUTED} />
+        <Text className="mt-3 text-center" maxFontSizeMultiplier={1.4} style={{ ...TYPE.heading, color: "#ffffff" }}>
+          No cards yet
+        </Text>
+        <Text className="mt-1 text-center" maxFontSizeMultiplier={1.4} style={{ ...TYPE.body, color: MUTED }}>
+          Cards you add are encrypted and never leave this phone.
+        </Text>
+        <Pressable
+          onPress={openAddCard}
+          accessibilityRole="button"
+          className="mt-5 flex-row items-center gap-2 rounded-full px-6"
+          style={({ pressed }) => ({
+            height: 48,
+            backgroundColor: ACCENT,
+            opacity: pressed ? 0.85 : 1,
+          })}
+        >
+          <MaterialCommunityIcons name="plus" size={20} color={CTA_INK} />
+          <Text maxFontSizeMultiplier={1.3} style={{ ...TYPE.button, fontSize: 15, color: CTA_INK }}>
+            Add your first card
+          </Text>
+        </Pressable>
+      </View>
+    );
+
   return (
     <SafeAreaView className="flex-1">
       <StatusBar barStyle="light-content" />
       <View className="flex-1">
-        {/* Header */}
         <Welcome
           username={username}
           navigation={navigation}
           userPin={userPin}
+          onAddCard={openAddCard}
         />
 
-        {/* Fixed Search Bar */}
-        <View className="items-center justify-center">
+        {/* Search */}
+        <View className="px-5 mt-6">
           <View
-            className={`flex-row items-center bg-[#1f1f1f] rounded-[15px] mt-5 border-2 border-[#3b3b3b] px-4`}
-            style={{ width: 332, height: 54 }}
+            className="flex-row items-center rounded-[14px] px-4 gap-3"
+            style={{
+              minHeight: 48,
+              backgroundColor: SURFACE,
+              borderWidth: 1,
+              borderColor: searchFocused ? ACCENT : HAIRLINE,
+            }}
           >
+            <MaterialCommunityIcons name="magnify" size={20} color={MUTED} />
             <TextInput
-              placeholder="Search Your Cards"
-              placeholderTextColor="#b6ccd7"
+              placeholder="Search name or last 4 digits"
+              placeholderTextColor={PLACEHOLDER}
+              accessibilityLabel="Search cards"
               autoCapitalize="none"
-              className="flex-1 text-lg font-poppins text-white"
-              cursorColor="#b6ccd7"
-              style={{
-                textAlignVertical: "center",
-                paddingVertical: 0,
-                height: "100%",
-                includeFontPadding: false,
-              }}
+              autoCorrect={false}
+              returnKeyType="search"
+              cursorColor={ACCENT}
+              selectionColor="rgba(0,200,81,0.35)"
+              maxFontSizeMultiplier={1.4}
               value={searchQuery}
               onChangeText={setSearchQuery}
+              onFocus={() => setSearchFocused(true)}
+              onBlur={() => setSearchFocused(false)}
+              style={{
+                ...TYPE.input,
+                flex: 1,
+                color: "#ffffff",
+                paddingVertical: 12,
+                includeFontPadding: false,
+              }}
             />
-            <View className="ml-2">
-              <SearchIcon stroke="#b6ccd7" />
-            </View>
+            {isSearching && (
+              <Pressable
+                onPress={() => setSearchQuery("")}
+                accessibilityRole="button"
+                accessibilityLabel="Clear search"
+                hitSlop={10}
+              >
+                <MaterialCommunityIcons name="close-circle" size={18} color={MUTED} />
+              </Pressable>
+            )}
           </View>
         </View>
 
-        <View className="flex-1">
-          {isLoading ? (
-            <View className="flex-1 items-center justify-center">
-              <Text className="text-white text-lg font-poppins">
-                Loading cards...
+        {/* Section header */}
+        {!isLoading && cards.length > 0 && (
+          <View className="px-5 mt-8 mb-5">
+            <View className="flex-row items-center gap-2.5">
+              <Text maxFontSizeMultiplier={1.4} accessibilityRole="header" style={{ ...TYPE.heading, color: "#ffffff" }}>
+                Your cards
               </Text>
+              <View
+                className="rounded-full items-center justify-center px-2.5"
+                style={{ minWidth: 26, height: 24, backgroundColor: SURFACE, borderWidth: 1, borderColor: HAIRLINE }}
+                accessibilityLabel={
+                  isSearching
+                    ? `${filteredCards.length} of ${cards.length} cards shown`
+                    : `${cards.length} ${cards.length === 1 ? "card" : "cards"}`
+                }
+              >
+                <Text maxFontSizeMultiplier={1.3} style={{ ...TYPE.action, color: MUTED }}>
+                  {isSearching ? `${filteredCards.length} of ${cards.length}` : cards.length}
+                </Text>
+              </View>
             </View>
-          ) : (
-            <ScrollView
-              contentContainerStyle={{ alignItems: "center" }}
-              showsVerticalScrollIndicator={false}
-            >
-              {filteredCards.length > 0 ? (
-                <>
-                  <Text className="text-[#b6ccd7] text-sm text-center mb-4 mt-4 font-poppins">
-                    Swipe left to delete • Long press to edit
-                  </Text>
-                  <View style={{ paddingTop: 10, paddingBottom: 20 }}>
-                    {filteredCards.map((item, index) => (
-                      <View key={item.id || index.toString()}>
-                        {renderCard({ item })}
-                      </View>
-                    ))}
-                  </View>
-                </>
-              ) : (
-                <View
-                  className="bg-[#49475b] rounded-[14px] mt-5 items-center justify-center"
-                  style={{ width: 332, height: 170 }}
-                >
-                  <Text className="font-roboto text-white text-[15px]">
-                    {searchQuery
-                      ? "No cards match your search"
-                      : "No cards added yet"}
+
+            {/* Gesture legend: each gesture is its own item, so it scans instead of reading as a sentence */}
+            <View className="flex-row flex-wrap items-center mt-3" style={{ columnGap: 18, rowGap: 6 }}>
+              {GESTURES.map((g) => (
+                <View key={g.label} className="flex-row items-center gap-1.5">
+                  <MaterialCommunityIcons name={g.icon} size={16} color={PLACEHOLDER} />
+                  <Text maxFontSizeMultiplier={1.4} style={{ ...TYPE.caption, color: PLACEHOLDER }}>
+                    {g.label}
                   </Text>
                 </View>
-              )}
-            </ScrollView>
-          )}
-          <View className="items-center justify-center pb-2 mt-2">
-            <TouchableOpacity
-              className="bg-[#304c71] w-[130px] h-[54px] rounded-full items-center justify-center"
-              onPress={() =>
-                navigation.navigate("AddCard", {
-                  username: username,
-                  userPin: userPin,
-                })
-              }
-            >
-              <AddIcon stroke="#b6ccd7" />
-            </TouchableOpacity>
+              ))}
+            </View>
           </View>
-        </View>
+        )}
+
+        {isLoading ? (
+          <View className="flex-1 items-center justify-center gap-3">
+            <ActivityIndicator color={MUTED} />
+            <Text maxFontSizeMultiplier={1.4} style={{ ...TYPE.body, color: MUTED }}>
+              Unlocking your cards
+            </Text>
+          </View>
+        ) : (
+          <ScrollView
+            contentContainerStyle={{
+              paddingHorizontal: 20,
+              paddingTop: cards.length > 0 ? 4 : 28,
+              paddingBottom: 40,
+              alignItems: "center",
+            }}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            showsVerticalScrollIndicator={false}
+          >
+            {filteredCards.length > 0 ? renderList() : renderEmpty()}
+
+            {cards.length > 0 && (
+              <View className="flex-row items-center justify-center gap-1.5 mt-8">
+                <MaterialCommunityIcons name="lock-outline" size={14} color={PLACEHOLDER} />
+                <Text maxFontSizeMultiplier={1.4} style={{ ...TYPE.caption, color: PLACEHOLDER }}>
+                  Encrypted and stored only on this device
+                </Text>
+              </View>
+            )}
+          </ScrollView>
+        )}
       </View>
+
+      {/* Copy confirmation */}
+      {toastText && (
+        <Animated.View
+          pointerEvents="none"
+          accessibilityLiveRegion="polite"
+          className="absolute self-center flex-row items-center gap-2 rounded-full px-4"
+          style={{
+            bottom: 32,
+            height: 44,
+            backgroundColor: SHEET,
+            borderWidth: 1,
+            borderColor: "rgba(255,255,255,0.12)",
+            shadowColor: "#000",
+            shadowOffset: { width: 0, height: 8 },
+            shadowOpacity: 0.4,
+            shadowRadius: 16,
+            elevation: 12,
+            opacity: toastAnim,
+            transform: [
+              { translateY: toastAnim.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) },
+            ],
+          }}
+        >
+          <MaterialCommunityIcons name="check-circle" size={18} color={ACCENT} />
+          <Text maxFontSizeMultiplier={1.3} style={{ ...TYPE.secondary, fontSize: 14, color: "#ffffff" }}>
+            {toastText}
+          </Text>
+        </Animated.View>
+      )}
 
       <InvalidModal
         visible={confirmDeleteVisible}
-        title="Delete Card"
+        title="Delete this card?"
         description={
           cardToDelete
-            ? `Are you sure you want to delete the card ending in ${(cardToDelete.cardNumber || "").slice(-4)}?`
+            ? `The card ending in ${lastFour(cardToDelete.cardNumber)} will be removed from this device. This can't be undone.`
             : ""
         }
-        cancelText="Cancel"
+        cancelText="Keep card"
         confirmText="Delete"
         destructive
         onCancel={() => {
@@ -639,7 +857,7 @@ const Home = ({ navigation, route }) => {
         onConfirm={confirmDeleteCard}
       />
 
-      {/* PIN Prompt Modal for reveal when biometrics are disabled */}
+      {/* PIN prompt, used to unlock card details when biometrics are off */}
       <Modal
         transparent
         visible={pinPromptVisible}
@@ -647,58 +865,83 @@ const Home = ({ navigation, route }) => {
         onRequestClose={handleCancelPinReveal}
       >
         <View
-          style={{
-            flex: 1,
-            backgroundColor: "rgba(0,0,0,0.6)",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
+          className="flex-1 items-center justify-center px-6"
+          style={{ backgroundColor: "rgba(5,5,20,0.75)" }}
         >
           <View
+            className="w-full rounded-3xl p-6"
             style={{
-              width: 320,
-              backgroundColor: "#2a2a2a",
-              borderRadius: 16,
-              padding: 16,
+              maxWidth: 360,
+              backgroundColor: SHEET,
               borderWidth: 1,
-              borderColor: "rgba(255,255,255,0.15)",
+              borderColor: HAIRLINE,
             }}
           >
-            <Text className="text-white text-center text-base font-poppins-bold mb-2">
-              Enter PIN
+            <View
+              className="items-center justify-center rounded-full self-center mb-4"
+              style={{ width: 48, height: 48, backgroundColor: SURFACE, borderWidth: 1, borderColor: HAIRLINE }}
+            >
+              <MaterialCommunityIcons name="lock-outline" size={22} color="#ffffff" />
+            </View>
+            <Text className="text-center" maxFontSizeMultiplier={1.4} style={{ ...TYPE.modalTitle, color: "#ffffff" }}>
+              Enter your PIN
             </Text>
-            <Text className="text-[#b6ccd7] text-center text-sm font-poppins mb-4">
-              Please enter your PIN to view card details.
+            <Text className="text-center mt-1.5 mb-5" maxFontSizeMultiplier={1.4} style={{ ...TYPE.body, color: MUTED }}>
+              Confirm it's you to see this card's details.
             </Text>
             <TextInput
               value={pinInput}
-              onChangeText={setPinInput}
-              placeholder="4-6 digit PIN"
-              placeholderTextColor="#8a9ba8"
+              onChangeText={(text) => setPinInput(text.replace(/\D/g, ""))}
+              placeholder="••••"
+              placeholderTextColor={PLACEHOLDER}
+              accessibilityLabel="PIN"
               secureTextEntry
-              keyboardType="numeric"
+              autoFocus
+              keyboardType="number-pad"
               maxLength={6}
-              className="bg-[#3b3b3b] rounded-lg px-4 py-3 text-white font-poppins text-center mb-4"
+              cursorColor={ACCENT}
+              onSubmitEditing={() => pinInput.length >= 4 && handleConfirmPinReveal()}
+              className="rounded-[14px] px-4 mb-5"
+              style={{
+                ...TYPE.dataInput,
+                letterSpacing: 8,
+                textAlign: "center",
+                color: "#ffffff",
+                minHeight: 52,
+                backgroundColor: SURFACE,
+                borderWidth: 1,
+                borderColor: HAIRLINE,
+              }}
             />
             <View className="flex-row gap-3">
-              <TouchableOpacity
+              <Pressable
                 onPress={handleCancelPinReveal}
-                className="flex-1 bg-[#db4343] rounded-full py-2"
+                accessibilityRole="button"
+                className="flex-1 rounded-full items-center justify-center"
+                style={{ height: 48, backgroundColor: SURFACE, borderWidth: 1, borderColor: HAIRLINE }}
               >
-                <Text className="text-white text-center justify-center font-poppins">
+                <Text maxFontSizeMultiplier={1.3} style={{ ...TYPE.secondary, color: "#ffffff" }}>
                   Cancel
                 </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
+              </Pressable>
+              <Pressable
                 onPress={handleConfirmPinReveal}
-                disabled={(pinInput || "").length < 4}
-                className={`flex-1 rounded-full items-center justify-center ${(pinInput || "").length < 4 ? "bg-[#555]" : "bg-[#44a85c]"
-                  }`}
+                disabled={pinInput.length < 4}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: pinInput.length < 4 }}
+                className="flex-1 rounded-full items-center justify-center"
+                style={{
+                  height: 48,
+                  backgroundColor: pinInput.length < 4 ? "rgba(255,255,255,0.06)" : ACCENT,
+                }}
               >
-                <Text className="text-white text-center font-poppins">
-                  Verify
+                <Text
+                  maxFontSizeMultiplier={1.3}
+                  style={{ ...TYPE.secondary, color: pinInput.length < 4 ? PLACEHOLDER : CTA_INK }}
+                >
+                  Unlock
                 </Text>
-              </TouchableOpacity>
+              </Pressable>
             </View>
           </View>
         </View>

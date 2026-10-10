@@ -16,11 +16,10 @@ module.exports = {
       fontFamily: {
         poppins: ["Poppins-Regular"],
         "poppins-medium": ["Poppins-Medium"],
+        "poppins-semibold": ["Poppins-SemiBold"],
         "poppins-bold": ["Poppins-Bold"],
         roboto: ["Roboto-Regular"],
         "roboto-bold": ["Roboto-Bold"],
-        "roboto-mono": ["RobotoMono-Regular"],
-        "roboto-mono-bold": ["RobotoMono-Bold"],
       },
     },
   },

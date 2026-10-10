@@ -12,13 +12,17 @@ import {
   useFonts,
   Poppins_400Regular,
   Poppins_500Medium,
+  Poppins_600SemiBold,
   Poppins_700Bold,
 } from "@expo-google-fonts/poppins";
 import { Roboto_400Regular, Roboto_700Bold } from "@expo-google-fonts/roboto";
+// Card screens type system (constants/typography.js): Sora for UI, Geist Mono for card data
 import {
-  RobotoMono_400Regular,
-  RobotoMono_700Bold,
-} from "@expo-google-fonts/roboto-mono";
+  Sora_400Regular,
+  Sora_500Medium,
+  Sora_600SemiBold,
+} from "@expo-google-fonts/sora";
+import { GeistMono_500Medium } from "@expo-google-fonts/geist-mono";
 
 import LoginScreen from "./components/Login";
 import AddCard from "./components/AddCard";
@@ -32,11 +36,14 @@ export default function App() {
   const [fontsLoaded] = useFonts({
     "Poppins-Regular": Poppins_400Regular,
     "Poppins-Medium": Poppins_500Medium,
+    "Poppins-SemiBold": Poppins_600SemiBold,
     "Poppins-Bold": Poppins_700Bold,
     "Roboto-Regular": Roboto_400Regular,
     "Roboto-Bold": Roboto_700Bold,
-    "RobotoMono-Regular": RobotoMono_400Regular,
-    "RobotoMono-Bold": RobotoMono_700Bold,
+    "Sora-Regular": Sora_400Regular,
+    "Sora-Medium": Sora_500Medium,
+    "Sora-SemiBold": Sora_600SemiBold,
+    "GeistMono-Medium": GeistMono_500Medium,
   });
 
   if (!fontsLoaded) {

@@ -4,6 +4,7 @@ import {
   View,
   TextInput,
   TouchableOpacity,
+  Pressable,
   Modal,
   ScrollView,
   Alert,
@@ -11,15 +12,192 @@ import {
   Image,
   KeyboardAvoidingView,
   Platform,
+  Animated,
+  AccessibilityInfo,
+  ActivityIndicator,
+  useWindowDimensions,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import React, { useState, useEffect } from "react";
-import Welcome from "./Welcome";
-import { BlurView } from "expo-blur";
+import React, { useState, useEffect, useRef } from "react";
+import Svg, { Defs, LinearGradient, Stop, Rect } from "react-native-svg";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import InvalidModal from "./InvalidModal";
 import SecureStorage from "../utils/SecureStorage";
 import { COLORS, FLAGS, CARD_SKINS } from "../constants";
 import detectCardBrand from "../utils/detectCardBrand";
+import { TYPE as T, CARD_INK as cardInk, CARD_MICRO as cardMicroStyle } from "../constants/typography";
+
+// Screen palette: derived from the app background (#101026), accent is the app's green.
+const ACCENT = "#00c851";
+const SURFACE = "rgba(255,255,255,0.05)";
+const HAIRLINE = "rgba(255,255,255,0.08)";
+const MUTED = "#b6ccd7";
+const PLACEHOLDER = "#8797ab";
+const SHEET = "#17172f";
+const ERROR = "#ff6b6b";
+const WARNING = "#f5b74e";
+
+// Luhn checksum: catches most single-digit typos and swapped digits
+const passesLuhn = (digits) => {
+  let sum = 0;
+  for (let i = 0; i < digits.length; i++) {
+    let d = Number(digits[digits.length - 1 - i]);
+    if (i % 2 === 1) {
+      d *= 2;
+      if (d > 9) d -= 9;
+    }
+    sum += d;
+  }
+  return sum % 10 === 0;
+};
+
+// Only judges a finished MM/YY; partial input is never flagged mid-typing
+const checkExpiry = (value) => {
+  if (value.length < 5) return null;
+  const month = Number(value.slice(0, 2));
+  const year = 2000 + Number(value.slice(3, 5));
+  if (month < 1 || month > 12) return { level: "error", text: "Month must be 01 to 12" };
+  const now = new Date();
+  if (year < now.getFullYear() || (year === now.getFullYear() && month < now.getMonth() + 1)) {
+    return { level: "warning", text: "This card has expired" };
+  }
+  return null;
+};
+
+// Typed characters render bright, the unfilled template stays dim, so the card fills in as you type
+const PreviewText = ({ typed, template, style, className }) => (
+  <Text
+    className={className}
+    style={style}
+    numberOfLines={1}
+    adjustsFontSizeToFit
+    maxFontSizeMultiplier={1.15}
+  >
+    <Text>{typed}</Text>
+    <Text style={{ color: "rgba(255,255,255,0.38)" }}>{template.slice(typed.length)}</Text>
+  </Text>
+);
+
+// Primary pill: lit-from-above green fill, top-edge highlight, tinted ring and glow,
+// icon badge, and a spring press. Static styles only (NativeWind drops function styles).
+const PrimaryButton = ({ label, icon, onPress, enabled, loading, reduceMotion, hint }) => {
+  const scale = useRef(new Animated.Value(1)).current;
+  const pressTo = (toValue) => {
+    if (reduceMotion) return;
+    Animated.spring(scale, { toValue, speed: 40, bounciness: 6, useNativeDriver: true }).start();
+  };
+  const ink = enabled ? "#04210e" : PLACEHOLDER;
+
+  return (
+    <Animated.View
+      style={{
+        transform: [{ scale }],
+        borderRadius: 29,
+        shadowColor: ACCENT,
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: enabled ? 0.4 : 0,
+        shadowRadius: 18,
+        elevation: enabled ? 10 : 0,
+      }}
+    >
+      <Pressable
+        onPress={onPress}
+        onPressIn={() => pressTo(0.97)}
+        onPressOut={() => pressTo(1)}
+        disabled={loading}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityHint={hint}
+        accessibilityState={{ disabled: !enabled || loading, busy: loading }}
+        style={{
+          height: 58,
+          borderRadius: 29,
+          overflow: "hidden",
+          justifyContent: "center",
+          alignItems: "center",
+          backgroundColor: enabled ? ACCENT : "rgba(255,255,255,0.06)",
+          borderWidth: 1,
+          borderColor: enabled ? "rgba(255,255,255,0.28)" : HAIRLINE,
+        }}
+      >
+        {enabled && (
+          <Svg width="100%" height="100%" style={{ position: "absolute" }}>
+            <Defs>
+              <LinearGradient id="ctaFill" x1="0" y1="0" x2="0" y2="1">
+                <Stop offset="0" stopColor="#3ff294" />
+                <Stop offset="1" stopColor="#00b347" />
+              </LinearGradient>
+              <LinearGradient id="ctaShine" x1="0" y1="0" x2="0" y2="1">
+                <Stop offset="0" stopColor="#ffffff" stopOpacity="0.35" />
+                <Stop offset="1" stopColor="#ffffff" stopOpacity="0" />
+              </LinearGradient>
+            </Defs>
+            <Rect width="100%" height="100%" fill="url(#ctaFill)" />
+            <Rect width="100%" height="45%" fill="url(#ctaShine)" />
+          </Svg>
+        )}
+
+        <View
+          className="absolute items-center justify-center rounded-full"
+          style={{
+            left: 10,
+            width: 38,
+            height: 38,
+            backgroundColor: enabled ? "rgba(4,33,14,0.14)" : "rgba(255,255,255,0.06)",
+          }}
+        >
+          {loading ? (
+            <ActivityIndicator size="small" color={ink} />
+          ) : (
+            <MaterialCommunityIcons name={icon} size={20} color={ink} />
+          )}
+        </View>
+
+        <Text
+          maxFontSizeMultiplier={1.3}
+          style={{ ...T.button, color: ink, includeFontPadding: false }}
+        >
+          {loading ? "Saving..." : label}
+        </Text>
+      </Pressable>
+    </Animated.View>
+  );
+};
+
+// Label above an input surface; focus recolors the border without shifting layout.
+const Field = ({ label, focused, message, children, style }) => {
+  const tone = message ? (message.level === "error" ? ERROR : WARNING) : null;
+  return (
+    <View style={style}>
+      <Text className="mb-1.5" maxFontSizeMultiplier={1.6} style={{ ...T.label, color: MUTED }}>
+        {label}
+      </Text>
+      <View
+        className="flex-row items-center rounded-[14px] px-4 gap-2"
+        style={{
+          minHeight: 52,
+          backgroundColor: SURFACE,
+          borderWidth: 1,
+          borderColor: tone || (focused ? ACCENT : HAIRLINE),
+        }}
+      >
+        {children}
+      </View>
+      {message && (
+        <View className="flex-row items-center gap-1.5 mt-1.5" accessibilityLiveRegion="polite">
+          <MaterialCommunityIcons
+            name={message.level === "error" ? "alert-circle-outline" : "alert-outline"}
+            size={14}
+            color={tone}
+          />
+          <Text maxFontSizeMultiplier={1.6} style={{ ...T.helper, color: tone, flexShrink: 1 }}>
+            {message.text}
+          </Text>
+        </View>
+      )}
+    </View>
+  );
+};
 
 const AddCard = ({ route, navigation }) => {
   const [focusedField, setFocusedField] = useState(null);
@@ -32,11 +210,68 @@ const AddCard = ({ route, navigation }) => {
   const [selectedSkin, setSelectedSkin] = useState(CARD_SKINS[0]);
   const [colorModalVisible, setColorModalVisible] = useState(false);
   const [flagModalVisible, setFlagModalVisible] = useState(false);
-  const [skinCarouselVisible, setSkinCarouselVisible] = useState(false);
   const [invalidModalVisible, setInvalidModalVisible] = useState(false);
   const [existingCards, setExistingCards] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   const { username, userPin, editCard } = route.params;
+  const { width: screenWidth } = useWindowDimensions();
+  const cardWidth = Math.min(screenWidth - 40, 380);
+  const cardHeight = Math.round(cardWidth / 1.586); // ID-1 bank card aspect ratio
+  const digits = cardNumber.replace(/\D/g, "");
+  const isComplete = digits.length === 16;
+  const numberLooksValid = isComplete && passesLuhn(digits);
+  const numberMessage =
+    isComplete && !numberLooksValid
+      ? { level: "warning", text: "This number looks mistyped. Check the digits." }
+      : null;
+  const expiryMessage = checkExpiry(validThru);
+  const canSubmit = isComplete && expiryMessage?.level !== "error";
+  const remaining = 16 - digits.length;
+  const submitHint = digits.length === 0
+    ? "Enter your 16-digit card number to continue"
+    : !isComplete
+    ? `${remaining} more digit${remaining === 1 ? "" : "s"} to go`
+    : expiryMessage?.level === "error"
+      ? "Fix the expiry date to continue"
+      : null;
+
+  const nameRef = useRef(null);
+  const expiryRef = useRef(null);
+  const cvvRef = useRef(null);
+
+  // Card turns over while the CVV field is focused, like reading the back of a real card
+  const flip = useRef(new Animated.Value(0)).current;
+  const [reduceMotion, setReduceMotion] = useState(false);
+  useEffect(() => {
+    AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion);
+  }, []);
+  useEffect(() => {
+    const toValue = focusedField === "cvv" ? 1 : 0;
+    if (reduceMotion) {
+      flip.setValue(toValue);
+    } else {
+      Animated.spring(flip, {
+        toValue,
+        friction: 9,
+        tension: 50,
+        useNativeDriver: true,
+      }).start();
+    }
+  }, [focusedField, reduceMotion]);
+
+
+  // minHeight (not height) so large accessibility text grows the field instead of clipping
+  const inputStyle = {
+    flex: 1,
+    minHeight: 50,
+    color: "white",
+    ...T.input,
+    textAlignVertical: "center",
+    includeFontPadding: false,
+    paddingTop: 0,
+    paddingBottom: 0,
+  };
+  const dataInputStyle = { ...inputStyle, ...T.dataInput };
 
   // Load existing cards from secure storage
   useEffect(() => {
@@ -124,6 +359,11 @@ const AddCard = ({ route, navigation }) => {
       return;
     }
 
+    if (expiryMessage?.level === "error") {
+      expiryRef.current?.focus();
+      return;
+    }
+
     setIsLoading(true);
 
     // Create card object with all the details
@@ -179,6 +419,11 @@ const AddCard = ({ route, navigation }) => {
         cleanedText.substring(0, 2) + "/" + cleanedText.substring(2, 4)
       );
     }
+
+    // Finished expiry moves straight on to CVV
+    if (cleanedText.length === 4 && validThru.replace(/\D/g, "").length < 4) {
+      cvvRef.current?.focus();
+    }
   };
 
   const handleCardNumberChange = (input) => {
@@ -188,6 +433,11 @@ const AddCard = ({ route, navigation }) => {
 
     setCardNumber(formatted);
 
+    // Finished number moves on to the name; only on the keystroke that completes it
+    if (trimmed.length === 16 && digits.length < 16) {
+      nameRef.current?.focus();
+    }
+
     const detectedBrand = detectCardBrand(trimmed);
     if (detectedBrand) {
       const matched = FLAGS.find((f) => f.name === detectedBrand);
@@ -195,10 +445,6 @@ const AddCard = ({ route, navigation }) => {
     } else {
       setFlag("");
     }
-  };
-
-  const openColorModal = () => {
-    setColorModalVisible(true);
   };
 
   const openFlagModal = () => {
@@ -216,306 +462,442 @@ const AddCard = ({ route, navigation }) => {
     setFlagModalVisible(false);
   };
 
-  const formatCardDisplay = (number) => {
-    const cleanNumber = number.replace(/\D/g, ""); // Remove non-digits
-    const padded = (cleanNumber + "XXXXXXXXXXXXXXXX").slice(0, 16); // Ensure 16 characters
-    return padded.replace(/(.{4})/g, "$1 ").trim(); // Add spaces every 4 digits
+
+  const isSkin = selectedSkin && selectedSkin.image;
+
+  // Front fades out at the halfway point so Android never shows a mirrored face
+  const frontStyle = {
+    opacity: flip.interpolate({ inputRange: [0, 0.5, 0.501, 1], outputRange: [1, 1, 0, 0] }),
+    transform: [
+      { perspective: 1000 },
+      { rotateY: flip.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "180deg"] }) },
+    ],
+  };
+  const backStyle = {
+    opacity: flip.interpolate({ inputRange: [0, 0.5, 0.501, 1], outputRange: [0, 0, 1, 1] }),
+    transform: [
+      { perspective: 1000 },
+      { rotateY: flip.interpolate({ inputRange: [0, 1], outputRange: ["180deg", "360deg"] }) },
+    ],
+  };
+  const faceStyle = {
+    position: "absolute",
+    width: cardWidth,
+    height: cardHeight,
+    borderRadius: 18,
+    overflow: "hidden",
+    backfaceVisibility: "hidden",
+    // Hairline edge keeps dark skins from dissolving into the navy background
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.14)",
+    backgroundColor: isSkin ? "#1c1c34" : selectedColor.color,
+    shadowColor: isSkin ? "#000" : selectedColor.color,
+    shadowOffset: { width: 0, height: 14 },
+    shadowOpacity: 0.45,
+    shadowRadius: 22,
+    elevation: 14,
   };
 
-  const formatExpiryDisplay = (value) => {
-    const clean = value.replace(/\D/g, ""); // remove non-digits
-    const padded = (clean + "XXXX").slice(0, 4); // ensure 4 characters
-    return padded.replace(/(.{2})/, "$1/"); // insert slash after 2 digits
-  };
+  const renderCardSurface = () => (
+    <>
+      {isSkin && (
+        <Image
+          source={selectedSkin.image}
+          className="absolute inset-0"
+          style={{ width: cardWidth, height: cardHeight }}
+          resizeMode="cover"
+        />
+      )}
+      {/* Light falloff across the face gives the flat fill some material */}
+      <Svg width={cardWidth} height={cardHeight} style={{ position: "absolute" }}>
+        <Defs>
+          <LinearGradient id="sheen" x1="0" y1="0" x2="1" y2="1">
+            <Stop offset="0" stopColor="#ffffff" stopOpacity="0.22" />
+            <Stop offset="0.5" stopColor="#ffffff" stopOpacity="0" />
+            <Stop offset="1" stopColor="#000000" stopOpacity="0.22" />
+          </LinearGradient>
+        </Defs>
+        <Rect width={cardWidth} height={cardHeight} fill="url(#sheen)" />
+      </Svg>
+    </>
+  );
+
+  const swatchTiles = [{ id: "color" }, ...CARD_SKINS.filter((s) => s.image)];
 
   return (
     <SafeAreaView className="flex-1">
       <StatusBar barStyle="light-content" />
       <View className="flex-1">
-        <Welcome username={username} navigation={navigation} userPin={userPin} />
+        {/* Top bar: back + centered title, balanced by a same-width spacer */}
+        <View className="flex-row items-center justify-between px-5 pt-2 pb-3">
+          <Pressable
+            onPress={() => navigation.goBack()}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+            hitSlop={8}
+            className="items-center justify-center rounded-full"
+            style={{
+              width: 44,
+              height: 44,
+              backgroundColor: SURFACE,
+              borderWidth: 1,
+              borderColor: HAIRLINE,
+            }}
+          >
+            <MaterialCommunityIcons name="chevron-left" size={26} color="#ffffff" />
+          </Pressable>
+          <Text
+            maxFontSizeMultiplier={1.4}
+            style={{ ...T.title, color: "#ffffff" }}
+            accessibilityRole="header"
+          >
+            {editCard ? "Edit Card" : "Add New Card"}
+          </Text>
+          <View style={{ width: 44 }} />
+        </View>
 
         <KeyboardAvoidingView
           behavior={Platform.OS === "ios" ? "padding" : "height"}
           style={{ flex: 1 }}
         >
           <ScrollView
-            contentContainerStyle={{ alignItems: "center", paddingBottom: 40 }}
+            contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24 }}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
-        <View className="items-center justify-center">
-          <Text className="text-[#b3c6d4] text-[24px] mt-5 font-poppins-bold">
-            {editCard ? "Edit Card" : "Add New Card"}
-          </Text>
-
-          <View className="w-[100px] h-[5px] bg-[#b3c6d4] rounded-full mb-auto" />
-
-          <View
-            className="rounded-[14px] mt-8 overflow-hidden"
-            style={{ width: 332, height: 170 }}
-          >
-            {/* Skin image layer or solid color */}
-            {selectedSkin && selectedSkin.image ? (
-              <Image
-                source={selectedSkin.image}
-                style={{
-                  position: "absolute",
-                  width: 332,
-                  height: 170,
-                  borderRadius: 14,
-                }}
-                resizeMode="cover"
-              />
-            ) : (
-              <View
-                style={{
-                  position: "absolute",
-                  width: 332,
-                  height: 170,
-                  backgroundColor: selectedColor.color,
-                  borderRadius: 14,
-                }}
-              />
-            )}
-
-            {/* Card content overlay */}
-            <View className="px-5 py-2" style={{ flex: 1 }}>
-              <Text className="text-white text-[24px] mt-4 font-roboto-mono">
-                {formatCardDisplay(cardNumber)}
-              </Text>
-
-              <Text className="text-white mt-1 text-[16px] font-roboto-mono">
-                {name === "" ? "ABC NAME" : name.toUpperCase()}
-              </Text>
-
-              <View className="flex-1 mt-10 relative">
-                <View className="flex-row gap-20">
-                  {/* Column 1: VALID THRU */}
-                  <View className="flex-col">
-                    <Text className="text-white text-[12px]">VALID THRU</Text>
-                    <Text className="text-white text-[12px]">
-                      {formatExpiryDisplay(validThru)}
-                    </Text>
-                  </View>
-
-                  {/* Column 2: CVV */}
-                  <View className="flex-col">
-                    <Text className="text-white text-[12px]">CVV</Text>
-                    <Text className="text-white text-[12px]">
-                      {cvv === "" ? "XXX" : cvv}
-                    </Text>
-                  </View>
-                </View>
-
-                {/* Flag logo positioned absolutely at the right */}
-                <View style={{ position: "absolute", right: 2, top: -12 }}>
-                  {flag && flag.image && (
-                    <Image
-                      source={flag.image}
-                      className="w-16 h-16"
-                      style={{ resizeMode: "contain" }}
-                    />
-                  )}
-                </View>
-              </View>
-            </View>
-          </View>
-
-          <BlurView
-            intensity={10}
-            tint="dark"
-            className="rounded-2xl px-8 py-4 flex flex-col justify-center items-center mt-8"
-            style={{
-              backgroundColor: "rgba(10, 25, 50, 0.4)", // modern navy blue glass tint
-              borderWidth: 2,
-              borderColor: "rgba(70, 130, 180, 0.25)", // steel blue border
-              shadowColor: "#000",
-              shadowOffset: { width: 0, height: 8 },
-              shadowOpacity: 0.25,
-              shadowRadius: 30,
-              elevation: 12,
-              width: 332,
-              height: "auto",
-              overflow: "hidden",
-            }}
-          >
+            {/* Live card preview */}
             <View
-              className={`flex-row items-center bg-[#3b3b3b] rounded-[15px] mb-3 px-3 ${focusedField === "cardNumber" ? "border-2 border-white" : ""}`}
-              style={{ width: 285 }}
+              className="self-center mt-3"
+              style={{ width: cardWidth, height: cardHeight }}
+              accessible
+              accessibilityLabel="Card preview"
             >
-              <TextInput
-                placeholder="Card Number"
-                placeholderTextColor="#b6ccd7"
-                value={cardNumber}
-                onChangeText={handleCardNumberChange}
-                autoCapitalize="none"
-                keyboardType="numeric"
-                maxLength={19}
-                className="flex-1 text-lg font-poppins ml-2"
-                onFocus={() => setFocusedField("cardNumber")}
-                onBlur={() => setFocusedField(null)}
-                style={{
-                  height: 45,
-                  color: "white",
-                  textAlignVertical: "center",
-                  includeFontPadding: false,
-                  paddingTop: 0,
-                  paddingBottom: 0,
-                }}
-              />
-            </View>
-
-            {/* Name Field (Single input) */}
-            <View
-              className={`flex-row items-center bg-[#3b3b3b] rounded-[15px] mb-3 px-3 ${focusedField === "name" ? "border-2 border-white" : ""
-                }`}
-              style={{ width: 285 }}
-            >
-              <TextInput
-                placeholder="Enter Name"
-                placeholderTextColor="#b6ccd7"
-                value={name}
-                onChangeText={setName}
-                keyboardType="default"
-                maxLength={20}
-                className="flex-1 text-lg font-poppins ml-2"
-                onFocus={() => setFocusedField("name")}
-                onBlur={() => setFocusedField(null)}
-                style={{
-                  height: 45,
-                  color: "white",
-                  textAlignVertical: "center",
-                  includeFontPadding: false,
-                  paddingTop: 0,
-                  paddingBottom: 0,
-                }}
-              />
-            </View>
-
-            {/* Valid Thru + CVV Fields (Side-by-side but inside same 285px container) */}
-            <View className="flex-row gap-4 mb-4" style={{ width: 285 }}>
-              {/* Valid Thru Field */}
-              <View
-                className={`flex-1 justify-center bg-[#3b3b3b] rounded-[15px] px-2 ${focusedField === "validThru" ? "border-2 border-white" : ""
-                  }`}
-              >
-                <TextInput
-                  placeholder="MM/YY"
-                  placeholderTextColor="#b6ccd7"
-                  value={validThru}
-                  onChangeText={handleValidThruChange}
-                  keyboardType="numeric"
-                  maxLength={5}
-                  className="flex-1 text-lg font-poppins ml-2"
-                  onFocus={() => setFocusedField("validThru")}
-                  onBlur={() => setFocusedField(null)}
-                  style={{
-                    height: 45,
-                    color: "white",
-                    textAlignVertical: "center",
-                    includeFontPadding: false,
-                    paddingTop: 0,
-                    paddingBottom: 0,
-                  }}
-                />
-              </View>
-
-              {/* CVV Field */}
-              <View
-                className={`flex-1 flex-row items-center bg-[#3b3b3b] rounded-[15px] px-3 ${focusedField === "cvv" ? "border-2 border-white" : ""
-                  }`}
-              >
-                <TextInput
-                  placeholder="CVV"
-                  placeholderTextColor="#b6ccd7"
-                  value={cvv}
-                  onChangeText={setCvv}
-                  keyboardType="numeric"
-                  maxLength={5}
-                  className="flex-1 text-lg font-poppins ml-2"
-                  onFocus={() => setFocusedField("cvv")}
-                  onBlur={() => setFocusedField(null)}
-                  style={{
-                    height: 45,
-                    color: "white",
-                    textAlignVertical: "center",
-                    includeFontPadding: false,
-                    paddingTop: 0,
-                    paddingBottom: 0,
-                  }}
-                />
-              </View>
-            </View>
-
-            <View className="flex-row gap-4 mb-4" style={{ width: 285 }}>
-              {/* Card Skin Button */}
-              <View
-                className={`flex-1 flex-row items-center bg-[#3b3b3b] rounded-[15px] px-2`}
-              >
-                <TouchableOpacity
-                  onPress={() => setSkinCarouselVisible(true)}
-                  className="flex-1 flex-row items-center justify-between"
-                  style={{ height: 45 }}
-                >
-                  <Text className="text-[#b6ccd7] text-lg font-poppins ml-2">
-                    Card Skin
-                  </Text>
-                  <View className="flex-row items-center gap-2 mr-1">
-                    {selectedSkin && selectedSkin.image ? (
-                      <Image
-                        source={selectedSkin.image}
-                        style={{ width: 28, height: 18, borderRadius: 3 }}
-                        resizeMode="cover"
+              <Animated.View style={[faceStyle, frontStyle]}>
+                {renderCardSurface()}
+                <View className="flex-1 justify-between" style={{ padding: 20 }}>
+                  <View className="flex-row items-center justify-between">
+                    <View className="flex-row items-center gap-2">
+                      <MaterialCommunityIcons
+                        name="integrated-circuit-chip"
+                        size={34}
+                        color="#e9d8a6"
                       />
-                    ) : (
-                      <View
-                        style={{
-                          width: 28,
-                          height: 18,
-                          borderRadius: 3,
-                          backgroundColor: selectedColor.color,
-                        }}
+                      <MaterialCommunityIcons
+                        name="contactless-payment"
+                        size={22}
+                        color="rgba(255,255,255,0.85)"
+                      />
+                    </View>
+                    {flag && flag.image && (
+                      <Image
+                        source={flag.image}
+                        style={{ width: 52, height: 32, resizeMode: "contain" }}
                       />
                     )}
                   </View>
-                </TouchableOpacity>
-              </View>
 
-              {/* Flag Field */}
-              <View
-                className={`flex-1 flex-row items-center bg-[#3b3b3b] rounded-[15px] px-2`}
-              >
-                <TouchableOpacity
-                  onPress={openFlagModal}
-                  className="flex-1 text-lg font-poppins ml-2"
-                  style={{
-                    height: 45,
-                    textAlignVertical: "center",
-                    includeFontPadding: false,
-                    paddingTop: 0,
-                    paddingBottom: 0,
-                  }}
+                  <PreviewText
+                    typed={cardNumber}
+                    template="0000 0000 0000 0000"
+                    style={{
+                      ...T.cardNumber,
+                      ...cardInk,
+                      fontSize: Math.round(cardWidth * 0.064),
+                    }}
+                  />
+
+                  <View className="flex-row items-end justify-between">
+                    <View className="flex-1 mr-4">
+                      <Text maxFontSizeMultiplier={1.15} style={cardMicroStyle}>
+                        CARDHOLDER
+                      </Text>
+                      <Text
+                        maxFontSizeMultiplier={1.15}
+                        style={{
+                          ...T.cardValue,
+                          ...cardInk,
+                          color: name === "" ? "rgba(255,255,255,0.38)" : "#ffffff",
+                        }}
+                        numberOfLines={1}
+                      >
+                        {name === "" ? "YOUR NAME" : name.toUpperCase()}
+                      </Text>
+                    </View>
+                    <View>
+                      <Text maxFontSizeMultiplier={1.15} style={cardMicroStyle}>
+                        VALID THRU
+                      </Text>
+                      <PreviewText
+                        typed={validThru}
+                        template="MM/YY"
+                        style={{ ...T.cardValue, ...cardInk }}
+                      />
+                    </View>
+                  </View>
+                </View>
+              </Animated.View>
+
+              <Animated.View style={[faceStyle, backStyle]}>
+                {renderCardSurface()}
+                <View style={{ height: 42, marginTop: 22, backgroundColor: "#0b0b14" }} />
+                <View className="flex-row items-center px-5 mt-5 gap-3">
+                  <View
+                    className="flex-1 rounded-[4px]"
+                    style={{ height: 36, backgroundColor: "rgba(255,255,255,0.85)" }}
+                  />
+                  <View
+                    className="rounded-[6px] items-center justify-center px-3"
+                    style={{ height: 36, minWidth: 64, backgroundColor: "#ffffff" }}
+                  >
+                    <Text
+                      maxFontSizeMultiplier={1.15}
+                      style={{ ...T.cardValue, fontSize: 16, color: "#101026" }}
+                    >
+                      {cvv === "" ? "•••" : cvv}
+                    </Text>
+                  </View>
+                </View>
+                <Text
+                  className="text-right px-5 mt-1.5"
+                  maxFontSizeMultiplier={1.15}
+                  style={cardMicroStyle}
                 >
-                  <Text className="text-[#b6ccd7] mt-3 text-lg font-poppins">
-                    {flag ? flag.name : "Flag"}
-                  </Text>
-                </TouchableOpacity>
-              </View>
+                  SECURITY CODE
+                </Text>
+              </Animated.View>
             </View>
 
-            {/* Done Button */}
-            <TouchableOpacity
-              onPress={handleAddCard}
-              className={`${isLoading ? "bg-[#66bb6a]" : "bg-[#00c851]"} rounded-full py-3`}
-              disabled={isLoading}
-            >
-              <Text className="text-lg text-white text-center font-poppins-bold w-[200px]">
-                {isLoading ? "SAVING..." : editCard ? "UPDATE" : "DONE"}
-              </Text>
-            </TouchableOpacity>
-          </BlurView>
-        </View>
+            {/* Card details */}
+            <View className="mt-8 gap-4">
+              <Field
+                label="Card number"
+                focused={focusedField === "cardNumber"}
+                message={numberMessage}
+              >
+                <TextInput
+                  returnKeyType="next"
+                  onSubmitEditing={() => nameRef.current?.focus()}
+                  placeholder="1234 5678 9012 3456"
+                  placeholderTextColor={PLACEHOLDER}
+                  accessibilityLabel="Card number"
+                  value={cardNumber}
+                  onChangeText={handleCardNumberChange}
+                  autoCapitalize="none"
+                  // TEMP(screenshots): restore autoComplete="cc-number" — Android hides cc-autofill fields from capture
+                  autoComplete="off"
+                  keyboardType="numeric"
+                  maxLength={19}
+                  onFocus={() => setFocusedField("cardNumber")}
+                  onBlur={() => setFocusedField(null)}
+                  style={[dataInputStyle, { letterSpacing: (T.dataInput.letterSpacing || 0) + 0.5 }]}
+                />
+                {flag && flag.image && (
+                  <Image
+                    source={flag.image}
+                    style={{ width: 36, height: 22, resizeMode: "contain" }}
+                  />
+                )}
+                {numberLooksValid && (
+                  <MaterialCommunityIcons
+                    name="check-circle"
+                    size={20}
+                    color={ACCENT}
+                    accessibilityLabel="Card number looks valid"
+                  />
+                )}
+              </Field>
+
+              <Field label="Name on card" focused={focusedField === "name"}>
+                <TextInput
+                  ref={nameRef}
+                  returnKeyType="next"
+                  onSubmitEditing={() => expiryRef.current?.focus()}
+                  placeholder="As printed on the card"
+                  placeholderTextColor={PLACEHOLDER}
+                  accessibilityLabel="Name on card"
+                  value={name}
+                  onChangeText={setName}
+                  autoCapitalize="words"
+                  autoComplete="name"
+                  maxLength={20}
+                  onFocus={() => setFocusedField("name")}
+                  onBlur={() => setFocusedField(null)}
+                  style={inputStyle}
+                />
+              </Field>
+
+              <View className="flex-row items-start gap-3">
+                <Field
+                  label="Expiry"
+                  focused={focusedField === "validThru"}
+                  message={expiryMessage}
+                  style={{ flex: 1 }}
+                >
+                  <TextInput
+                    ref={expiryRef}
+                    returnKeyType="next"
+                    onSubmitEditing={() => cvvRef.current?.focus()}
+                    placeholder="MM/YY"
+                    placeholderTextColor={PLACEHOLDER}
+                    accessibilityLabel="Expiry date, month and year"
+                    value={validThru}
+                    onChangeText={handleValidThruChange}
+                    // TEMP(screenshots): restore autoComplete="cc-exp" — Android hides cc-autofill fields from capture
+                    autoComplete="off"
+                    keyboardType="numeric"
+                    maxLength={5}
+                    onFocus={() => setFocusedField("validThru")}
+                    onBlur={() => setFocusedField(null)}
+                    style={dataInputStyle}
+                  />
+                </Field>
+
+                <Field label="CVV" focused={focusedField === "cvv"} style={{ flex: 1 }}>
+                  <TextInput
+                    ref={cvvRef}
+                    returnKeyType="done"
+                    placeholder="•••"
+                    placeholderTextColor={PLACEHOLDER}
+                    accessibilityLabel="CVV"
+                    value={cvv}
+                    onChangeText={(text) => setCvv(text.replace(/\D/g, ""))}
+                    // TEMP(screenshots): restore autoComplete="cc-csc" — Android hides cc-autofill fields from capture
+                    autoComplete="off"
+                    keyboardType="numeric"
+                    maxLength={4}
+                    onFocus={() => setFocusedField("cvv")}
+                    onBlur={() => setFocusedField(null)}
+                    style={dataInputStyle}
+                  />
+                  <MaterialCommunityIcons name="credit-card-chip-outline" size={20} color={PLACEHOLDER} />
+                </Field>
+              </View>
+
+              {/* Card design: color plus image skins, picked inline */}
+              <View>
+                <Text className="mb-2" maxFontSizeMultiplier={1.6} style={{ ...T.label, color: MUTED }}>
+                  Card design
+                </Text>
+                <FlatList
+                  data={swatchTiles}
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  keyExtractor={(item) => item.id}
+                  contentContainerStyle={{ gap: 10 }}
+                  renderItem={({ item }) => {
+                    const isColorTile = item.id === "color";
+                    const isSelected = isColorTile
+                      ? !isSkin
+                      : selectedSkin?.id === item.id;
+                    return (
+                      <Pressable
+                        onPress={() =>
+                          isColorTile ? setColorModalVisible(true) : setSelectedSkin(item)
+                        }
+                        accessibilityRole="button"
+                        accessibilityLabel={isColorTile ? "Solid color" : item.name}
+                        accessibilityState={{ selected: isSelected }}
+                        style={{
+                          padding: 2,
+                          borderRadius: 12,
+                          borderWidth: 2,
+                          borderColor: isSelected ? ACCENT : "transparent",
+                        }}
+                      >
+                        {isColorTile ? (
+                          <View
+                            className="items-center justify-center rounded-[8px]"
+                            style={{ width: 64, height: 40, backgroundColor: selectedColor.color }}
+                          >
+                            <MaterialCommunityIcons name="palette-outline" size={18} color="#ffffff" />
+                          </View>
+                        ) : (
+                          <Image
+                            source={item.image}
+                            style={{ width: 64, height: 40, borderRadius: 8 }}
+                            resizeMode="cover"
+                          />
+                        )}
+                      </Pressable>
+                    );
+                  }}
+                />
+              </View>
+
+              {/* Network: auto-detected from the number, can be overridden */}
+              <View>
+                <Text className="mb-1.5" maxFontSizeMultiplier={1.6} style={{ ...T.label, color: MUTED }}>
+                  Card network
+                </Text>
+                <Pressable
+                  onPress={openFlagModal}
+                  accessibilityRole="button"
+                  accessibilityLabel={flag ? `Card network: ${flag.name}` : "Choose card network"}
+                  className="flex-row items-center rounded-[14px] px-4 gap-3"
+                  style={{
+                    minHeight: 52,
+                    backgroundColor: SURFACE,
+                    borderWidth: 1,
+                    borderColor: HAIRLINE,
+                  }}
+                >
+                  {flag && flag.image && (
+                    <Image
+                      source={flag.image}
+                      style={{ width: 36, height: 22, resizeMode: "contain" }}
+                    />
+                  )}
+                  <Text
+                    className="flex-1"
+                    maxFontSizeMultiplier={1.6}
+                    style={{ ...T.input, color: flag ? "#ffffff" : MUTED }}
+                    numberOfLines={1}
+                  >
+                    {flag ? flag.name : "Detected from card number"}
+                  </Text>
+                  <MaterialCommunityIcons name="chevron-down" size={22} color={MUTED} />
+                </Pressable>
+              </View>
+            </View>
           </ScrollView>
+
+          {/* Primary action stays in reach while the keyboard is open */}
+          <View className="px-5 pt-2 pb-4" style={{ backgroundColor: "#101026" }}>
+            {/* Soft fade instead of a hard rule: the form scrolls away under the footer */}
+            <Svg
+              width="100%"
+              height={28}
+              style={{ position: "absolute", top: -28, left: 0, right: 0 }}
+              pointerEvents="none"
+            >
+              <Defs>
+                <LinearGradient id="footerFade" x1="0" y1="0" x2="0" y2="1">
+                  <Stop offset="0" stopColor="#101026" stopOpacity="0" />
+                  <Stop offset="1" stopColor="#101026" stopOpacity="1" />
+                </LinearGradient>
+              </Defs>
+              <Rect width="100%" height="100%" fill="url(#footerFade)" />
+            </Svg>
+
+            {submitHint && (
+              <View className="flex-row items-center justify-center gap-1.5 mb-2.5">
+                <MaterialCommunityIcons name="information-outline" size={14} color={MUTED} />
+                <Text maxFontSizeMultiplier={1.4} style={{ ...T.helper, color: MUTED }}>
+                  {submitHint}
+                </Text>
+              </View>
+            )}
+
+            <PrimaryButton
+              label={editCard ? "Save Changes" : "Add Card"}
+              icon={editCard ? "content-save-outline" : "credit-card-plus-outline"}
+              onPress={handleAddCard}
+              enabled={canSubmit}
+              loading={isLoading}
+              reduceMotion={reduceMotion}
+              hint={submitHint || undefined}
+            />
+          </View>
         </KeyboardAvoidingView>
       </View>
 
@@ -528,51 +910,56 @@ const AddCard = ({ route, navigation }) => {
       >
         <View
           className="flex-1 justify-center items-center"
-          style={{ backgroundColor: "rgba(0,0,0,0.7)" }}
+          style={{ backgroundColor: "rgba(5,5,20,0.75)" }}
         >
           <View
-            className="bg-[#2a2a2a] rounded-3xl p-5"
+            className="rounded-[24px] p-6"
             style={{
-              width: "80%",
-              maxWidth: 350,
+              width: "84%",
+              maxWidth: 360,
+              backgroundColor: SHEET,
               borderWidth: 1,
-              borderColor: "rgba(255,255,255,0.2)",
-              shadowColor: "#000",
-              shadowOffset: { width: 0, height: 4 },
-              shadowOpacity: 0.3,
-              shadowRadius: 10,
-              elevation: 8,
+              borderColor: HAIRLINE,
             }}
           >
-            <Text className="text-white text-xl font-poppins-bold mb-4 text-center">
-              Select Card Color
+            <Text className="mb-5" style={{ ...T.modalTitle, color: "#ffffff" }}>
+              Card color
             </Text>
 
-            <View className="flex-row flex-wrap justify-center gap-3 mb-5">
-              {COLORS.map((colorObj, index) => (
-                <TouchableOpacity
-                  key={index}
-                  onPress={() => selectColor(colorObj)}
-                  style={{
-                    width: 50,
-                    height: 50,
-                    borderRadius: 25,
-                    backgroundColor: colorObj.color,
-                    borderWidth: selectedColor.color === colorObj.color ? 3 : 1,
-                    borderColor:
-                      selectedColor.color === colorObj.color
-                        ? "white"
-                        : "rgba(255,255,255,0.3)",
-                  }}
-                />
-              ))}
+            <View className="flex-row flex-wrap gap-3 mb-6">
+              {COLORS.map((colorObj, index) => {
+                const isSelected = !isSkin && selectedColor.color === colorObj.color;
+                return (
+                  <Pressable
+                    key={index}
+                    onPress={() => selectColor(colorObj)}
+                    accessibilityRole="button"
+                    accessibilityLabel={colorObj.name}
+                    accessibilityState={{ selected: isSelected }}
+                    className="items-center justify-center"
+                    style={{
+                      width: 48,
+                      height: 48,
+                      borderRadius: 24,
+                      backgroundColor: colorObj.color,
+                      borderWidth: 2,
+                      borderColor: isSelected ? "#ffffff" : "transparent",
+                    }}
+                  >
+                    {isSelected && (
+                      <MaterialCommunityIcons name="check" size={22} color="#ffffff" />
+                    )}
+                  </Pressable>
+                );
+              })}
             </View>
 
             <TouchableOpacity
               onPress={() => setColorModalVisible(false)}
-              className="bg-[#3b3b3b] rounded-full py-3 mt-2"
+              className="rounded-full py-3"
+              style={{ backgroundColor: SURFACE, borderWidth: 1, borderColor: HAIRLINE }}
             >
-              <Text className="text-white text-center font-poppins">
+              <Text className="text-center" style={{ ...T.secondary, color: "#ffffff" }}>
                 Cancel
               </Text>
             </TouchableOpacity>
@@ -589,50 +976,59 @@ const AddCard = ({ route, navigation }) => {
       >
         <View
           className="flex-1 justify-center items-center"
-          style={{ backgroundColor: "rgba(0,0,0,0.7)" }}
+          style={{ backgroundColor: "rgba(5,5,20,0.75)" }}
         >
           <View
-            className="bg-[#2a2a2a] rounded-3xl p-5"
+            className="rounded-[24px] p-6"
             style={{
-              width: "80%",
-              maxWidth: 350,
-              maxHeight: 350,
+              width: "84%",
+              maxWidth: 360,
+              maxHeight: 440,
+              backgroundColor: SHEET,
               borderWidth: 1,
-              borderColor: "rgba(255,255,255,0.2)",
-              shadowColor: "#000",
-              shadowOffset: { width: 0, height: 4 },
-              shadowOpacity: 0.3,
-              shadowRadius: 10,
-              elevation: 8,
+              borderColor: HAIRLINE,
             }}
           >
-            <Text className="text-white text-xl font-poppins-bold mb-4 text-center">
-              Select Flag
+            <Text className="mb-5" style={{ ...T.modalTitle, color: "#ffffff" }}>
+              Card network
             </Text>
 
             <ScrollView>
-              <View className="flex-row flex-wrap justify-between px-4">
-                {FLAGS.map((flag, index) => (
-                  <TouchableOpacity
-                    key={index}
-                    onPress={() => selectFlag(flag)}
-                    className="w-[30%] items-center mb-4"
-                  >
-                    <Image
-                      source={flag.image}
-                      className="w-16 h-16"
-                      style={{ resizeMode: "contain" }}
-                    />
-                  </TouchableOpacity>
-                ))}
+              <View className="flex-row flex-wrap justify-between">
+                {FLAGS.map((flagItem, index) => {
+                  const isSelected = flag && flag.name === flagItem.name;
+                  return (
+                    <Pressable
+                      key={index}
+                      onPress={() => selectFlag(flagItem)}
+                      accessibilityRole="button"
+                      accessibilityLabel={flagItem.name}
+                      accessibilityState={{ selected: !!isSelected }}
+                      className="items-center justify-center rounded-[14px] mb-3"
+                      style={{
+                        width: "31%",
+                        height: 64,
+                        backgroundColor: SURFACE,
+                        borderWidth: 1,
+                        borderColor: isSelected ? ACCENT : HAIRLINE,
+                      }}
+                    >
+                      <Image
+                        source={flagItem.image}
+                        style={{ width: 48, height: 30, resizeMode: "contain" }}
+                      />
+                    </Pressable>
+                  );
+                })}
               </View>
             </ScrollView>
 
             <TouchableOpacity
               onPress={() => setFlagModalVisible(false)}
-              className="bg-[#3b3b3b] rounded-full py-3 mt-2"
+              className="rounded-full py-3 mt-3"
+              style={{ backgroundColor: SURFACE, borderWidth: 1, borderColor: HAIRLINE }}
             >
-              <Text className="text-white text-center font-poppins">
+              <Text className="text-center" style={{ ...T.secondary, color: "#ffffff" }}>
                 Cancel
               </Text>
             </TouchableOpacity>
@@ -647,167 +1043,6 @@ const AddCard = ({ route, navigation }) => {
         cancelText="Close"
         onClose={() => setInvalidModalVisible(false)}
       />
-
-      {/* Card Skin Carousel Modal */}
-      <Modal
-        animationType="slide"
-        transparent={true}
-        visible={skinCarouselVisible}
-        onRequestClose={() => setSkinCarouselVisible(false)}
-      >
-        <TouchableOpacity
-          style={{ flex: 1 }}
-          activeOpacity={1}
-          onPress={() => setSkinCarouselVisible(false)}
-        >
-          <View style={{ flex: 1, justifyContent: "flex-end" }}>
-            <TouchableOpacity activeOpacity={1}>
-              <View
-                style={{
-                  backgroundColor: "#1e1e2e",
-                  borderTopLeftRadius: 24,
-                  borderTopRightRadius: 24,
-                  paddingTop: 12,
-                  paddingBottom: 32,
-                  borderWidth: 1,
-                  borderColor: "rgba(255,255,255,0.1)",
-                }}
-              >
-                {/* Handle bar */}
-                <View
-                  style={{
-                    width: 40,
-                    height: 4,
-                    backgroundColor: "rgba(255,255,255,0.3)",
-                    borderRadius: 2,
-                    alignSelf: "center",
-                    marginBottom: 16,
-                  }}
-                />
-
-                <Text
-                  style={{
-                    color: "white",
-                    fontSize: 16,
-                    fontFamily: "Poppins_700Bold",
-                    textAlign: "center",
-                    marginBottom: 16,
-                  }}
-                >
-                  Choose Card Skin
-                </Text>
-
-                <FlatList
-                  data={CARD_SKINS}
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={{ paddingHorizontal: 20, gap: 14 }}
-                  keyExtractor={(item) => item.id}
-                  renderItem={({ item }) => {
-                    const isSelected = selectedSkin?.id === item.id;
-                    const isDefault = item.id === "default";
-                    return (
-                      <TouchableOpacity
-                        onPress={() => {
-                          if (isDefault) {
-                            setSkinCarouselVisible(false);
-                            // Small delay so the carousel closes before the color modal opens
-                            setTimeout(() => setColorModalVisible(true), 300);
-                          } else {
-                            setSelectedSkin(item);
-                            setSkinCarouselVisible(false);
-                          }
-                        }}
-                        style={{ alignItems: "center", gap: 8 }}
-                      >
-                        <View
-                          style={{
-                            width: 140,
-                            height: 88,
-                            borderRadius: 10,
-                            overflow: "hidden",
-                            borderWidth: isSelected ? 3 : 1.5,
-                            borderColor: isSelected
-                              ? "#4fc3f7"
-                              : "rgba(255,255,255,0.2)",
-                          }}
-                        >
-                          {item.image ? (
-                            <Image
-                              source={item.image}
-                              style={{ width: 140, height: 88 }}
-                              resizeMode="cover"
-                            />
-                          ) : (
-                            /* "Select Color" tile — shows a 3×2 grid of color swatches */
-                            <View
-                              style={{
-                                flex: 1,
-                                backgroundColor: "#2a2a3e",
-                                alignItems: "center",
-                                justifyContent: "center",
-                                gap: 6,
-                              }}
-                            >
-                              <View style={{ flexDirection: "row", gap: 5 }}>
-                                {COLORS.slice(0, 3).map((c) => (
-                                  <View
-                                    key={c.color}
-                                    style={{
-                                      width: 20,
-                                      height: 20,
-                                      borderRadius: 10,
-                                      backgroundColor: c.color,
-                                    }}
-                                  />
-                                ))}
-                              </View>
-                              <View style={{ flexDirection: "row", gap: 5 }}>
-                                {COLORS.slice(3, 6).map((c) => (
-                                  <View
-                                    key={c.color}
-                                    style={{
-                                      width: 20,
-                                      height: 20,
-                                      borderRadius: 10,
-                                      backgroundColor: c.color,
-                                    }}
-                                  />
-                                ))}
-                              </View>
-                              <Text
-                                style={{
-                                  color: "rgba(255,255,255,0.7)",
-                                  fontSize: 10,
-                                  fontFamily: "Poppins_400Regular",
-                                  marginTop: 2,
-                                }}
-                              >
-                                Select Color
-                              </Text>
-                            </View>
-                          )}
-                        </View>
-                        <Text
-                          style={{
-                            color: isSelected ? "#4fc3f7" : "#b6ccd7",
-                            fontSize: 12,
-                            fontFamily: isSelected
-                              ? "Poppins_700Bold"
-                              : "Poppins_400Regular",
-                          }}
-                        >
-                          {isDefault ? "Color" : item.name}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  }}
-                />
-              </View>
-            </TouchableOpacity>
-          </View>
-        </TouchableOpacity>
-      </Modal>
     </SafeAreaView>
   );
 };

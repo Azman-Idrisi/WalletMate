@@ -1,5 +1,30 @@
 import React from "react";
-import { Modal, View, Text, TouchableOpacity } from "react-native";
+import { Modal, View, Text, Pressable } from "react-native";
+import { TYPE } from "../constants/typography";
+
+const SHEET = "#17172f";
+const SURFACE = "rgba(255,255,255,0.05)";
+const HAIRLINE = "rgba(255,255,255,0.08)";
+const MUTED = "#b6ccd7";
+
+const ModalButton = ({ label, onPress, fill, ink = "#ffffff" }) => (
+  <Pressable
+    onPress={onPress}
+    accessibilityRole="button"
+    className="flex-1 rounded-full items-center justify-center"
+    style={({ pressed }) => ({
+      height: 48,
+      backgroundColor: fill || SURFACE,
+      borderWidth: fill ? 0 : 1,
+      borderColor: HAIRLINE,
+      opacity: pressed ? 0.85 : 1,
+    })}
+  >
+    <Text maxFontSizeMultiplier={1.3} style={{ ...TYPE.secondary, color: ink }}>
+      {label}
+    </Text>
+  </Pressable>
+);
 
 const AppModal = ({
   visible,
@@ -23,64 +48,49 @@ const AppModal = ({
       onRequestClose={handleCancel}
     >
       <View
-        className="flex-1 justify-center items-center"
-        style={{ backgroundColor: "rgba(0, 0, 0, 0.5)" }}
+        className="flex-1 justify-center items-center px-6"
+        style={{ backgroundColor: "rgba(5,5,20,0.75)" }}
       >
         <View
-          className="bg-[#2a2a2a] rounded-2xl px-6 py-5"
+          className="w-full rounded-3xl p-6"
           style={{
-            width: "80%",
-            maxWidth: 320,
-            borderColor: "rgba(255,255,255,0.2)",
+            maxWidth: 360,
+            backgroundColor: SHEET,
+            borderColor: HAIRLINE,
             borderWidth: 1,
-            shadowColor: "#000",
-            shadowOffset: { width: 0, height: 4 },
-            shadowOpacity: 0.3,
-            shadowRadius: 10,
-            elevation: 6,
           }}
         >
           {title ? (
-            <Text className="text-white text-center text-base font-poppins-bold mb-2">
+            <Text
+              className="text-center mb-2"
+              maxFontSizeMultiplier={1.4}
+              style={{ ...TYPE.modalTitle, color: "#ffffff" }}
+            >
               {title}
             </Text>
           ) : null}
 
           {description ? (
-            <Text className="text-[#b6ccd7] text-center text-sm font-poppins mb-4">
+            <Text
+              className="text-center mb-6"
+              maxFontSizeMultiplier={1.4}
+              style={{ ...TYPE.body, color: MUTED }}
+            >
               {description}
             </Text>
           ) : null}
 
-          {showConfirm ? (
-            <View className="flex-row gap-3">
-              <TouchableOpacity
-                onPress={handleCancel}
-                className="bg-[#3b3b3b] rounded-full py-2 flex-1"
-              >
-                <Text className="text-white text-center font-poppins">
-                  {cancelText || "Cancel"}
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
+          <View className="flex-row gap-3">
+            <ModalButton label={showConfirm ? cancelText || "Cancel" : cancelText} onPress={handleCancel} />
+            {showConfirm && (
+              <ModalButton
+                label={confirmText}
                 onPress={onConfirm}
-                className={`${destructive ? "bg-[#e74c3c]" : "bg-[#304c71]"} rounded-full py-2 flex-1`}
-              >
-                <Text className="text-white text-center font-poppins">
-                  {confirmText}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          ) : (
-            <TouchableOpacity
-              onPress={handleCancel}
-              className="bg-[#3b3b3b] rounded-full py-2"
-            >
-              <Text className="text-white text-center font-poppins">
-                {cancelText}
-              </Text>
-            </TouchableOpacity>
-          )}
+                fill={destructive ? "#e5484d" : "#00c851"}
+                ink={destructive ? "#ffffff" : "#04210e"}
+              />
+            )}
+          </View>
         </View>
       </View>
     </Modal>
