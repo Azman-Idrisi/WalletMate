@@ -2,34 +2,156 @@ import {
   Text,
   View,
   Image,
-  TouchableOpacity,
+  Pressable,
   TextInput,
   Alert,
   ActivityIndicator,
-  Modal,
-  Linking,
+  ScrollView,
+  StatusBar,
 } from "react-native";
-import React, { useState, useEffect } from "react";
-import { BlurView } from "expo-blur";
+import { SafeAreaView } from "react-native-safe-area-context";
+import React, { useState, useCallback } from "react";
+import { useFocusEffect } from "@react-navigation/native";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 import * as DocumentPicker from "expo-document-picker";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import SecureStorage from "../utils/SecureStorage";
-import { ExportIcon, ImportIcon, SecurityIcon, CoffeeIcon } from "../constants";
+import InvalidModal from "./InvalidModal";
+import { TYPE } from "../constants/typography";
 
 const defaultProfileImage = require("../assets/front.png");
+const APP_VERSION = require("../app.json").expo.version;
+
+// Screen palette: same tokens as Home and Add Card
+const BG = "#101026";
+const SURFACE = "rgba(255,255,255,0.05)";
+const HAIRLINE = "rgba(255,255,255,0.08)";
+const TILE = "rgba(255,255,255,0.06)";
+const MUTED = "#b6ccd7";
+const PLACEHOLDER = "#8797ab";
+const ACCENT = "#00c851";
+const CTA_INK = "#04210e";
+const DANGER = "#e5484d";
+
+const AVATAR = 96;
+const ROW_TILE = 40;
+const ROW_PAD = 16;
+const ROW_GAP = 14;
+
+const SectionLabel = ({ children }) => (
+  <Text
+    maxFontSizeMultiplier={1.3}
+    accessibilityRole="header"
+    style={{ ...TYPE.label, color: MUTED, marginLeft: 4, marginBottom: 10 }}
+  >
+    {children}
+  </Text>
+);
+
+// One rounded group; rows inside share it and are split by inset hairlines (Material 3 list grouping)
+const Group = ({ children }) => {
+  const rows = React.Children.toArray(children).filter(Boolean);
+  return (
+    <View
+      style={{
+        borderRadius: 20,
+        overflow: "hidden",
+        backgroundColor: SURFACE,
+        borderWidth: 1,
+        borderColor: HAIRLINE,
+      }}
+    >
+      {rows.map((row, i) => (
+        <React.Fragment key={i}>
+          {i > 0 && (
+            <View
+              style={{
+                height: 1,
+                backgroundColor: HAIRLINE,
+                marginLeft: ROW_PAD + ROW_TILE + ROW_GAP,
+              }}
+            />
+          )}
+          {row}
+        </React.Fragment>
+      ))}
+    </View>
+  );
+};
+
+// Static style only: NativeWind drops function-form `style` next to className
+const Row = ({ icon, title, subtitle, onPress, busy, danger }) => {
+  const ink = danger ? DANGER : "#ffffff";
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={busy}
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      accessibilityHint={subtitle}
+      accessibilityState={{ busy: !!busy }}
+      android_ripple={{ color: "rgba(255,255,255,0.08)" }}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        minHeight: 68,
+        paddingHorizontal: ROW_PAD,
+        paddingVertical: 12,
+        gap: ROW_GAP,
+      }}
+    >
+      <View
+        style={{
+          width: ROW_TILE,
+          height: ROW_TILE,
+          borderRadius: 12,
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: danger ? "rgba(229,72,77,0.12)" : TILE,
+        }}
+      >
+        <MaterialCommunityIcons name={icon} size={20} color={ink} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text maxFontSizeMultiplier={1.4} style={{ ...TYPE.secondary, color: ink }}>
+          {title}
+        </Text>
+        {subtitle ? (
+          <Text
+            maxFontSizeMultiplier={1.4}
+            style={{ ...TYPE.caption, color: MUTED, marginTop: 2 }}
+          >
+            {subtitle}
+          </Text>
+        ) : null}
+      </View>
+      {busy ? (
+        <ActivityIndicator size="small" color={MUTED} />
+      ) : (
+        !danger && (
+          <MaterialCommunityIcons name="chevron-right" size={22} color={PLACEHOLDER} />
+        )
+      )}
+    </Pressable>
+  );
+};
 
 const Profile = ({ navigation, route }) => {
   const { username, userPin } = route.params || {};
   const [profileImage, setProfileImage] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
+  // Which backup operation is running ("export" | "import"), so only that row shows progress
+  const [working, setWorking] = useState(null);
+  const [cardCount, setCardCount] = useState(null);
   const [profileData, setProfileData] = useState({
     username: username,
     profileImage: null,
   });
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [authPin, setAuthPin] = useState("");
   const [isAuthenticating, setIsAuthenticating] = useState(false);
   const [biometricInfo, setBiometricInfo] = useState({
@@ -39,11 +161,24 @@ const Profile = ({ navigation, route }) => {
   const [selectedBackupContent, setSelectedBackupContent] = useState(null);
   const [isImporting, setIsImporting] = useState(false);
 
-  // Load profile data on component mount
-  useEffect(() => {
-    loadProfileData();
-    loadBiometricInfo();
-  }, []);
+  // Refresh on focus too: Security Settings can toggle biometrics and imports change the card count
+  useFocusEffect(
+    useCallback(() => {
+      loadProfileData();
+      loadBiometricInfo();
+      loadCardCount();
+    }, [username, userPin])
+  );
+
+  const loadCardCount = async () => {
+    if (!userPin) return;
+    try {
+      const cards = await SecureStorage.loadCardsWithPin(username, userPin);
+      setCardCount(Array.isArray(cards) ? cards.length : 0);
+    } catch (error) {
+      // Count is informational; leave it hidden if cards can't be read
+    }
+  };
 
   const loadBiometricInfo = async () => {
     try {
@@ -145,23 +280,24 @@ const Profile = ({ navigation, route }) => {
     }
   };
 
+  const requireSession = (message) => {
+    Alert.alert("Authentication Required", message, [
+      {
+        text: "OK",
+        onPress: () =>
+          navigation.reset({
+            index: 0,
+            routes: [{ name: "Login" }],
+          }),
+      },
+    ]);
+  };
+
   const handleExportData = async () => {
     try {
       // Check if user PIN is available
       if (!userPin) {
-        Alert.alert(
-          "Authentication Required",
-          "Please login again to export your cards data.",
-          [
-            {
-              text: "OK",
-              onPress: () => navigation.reset({
-                index: 0,
-                routes: [{ name: "Login" }],
-              }),
-            },
-          ]
-        );
+        requireSession("Please login again to export your cards data.");
         return;
       }
 
@@ -177,19 +313,7 @@ const Profile = ({ navigation, route }) => {
     try {
       // Check if user PIN is available
       if (!userPin) {
-        Alert.alert(
-          "Authentication Required",
-          "Please login again to import backup data.",
-          [
-            {
-              text: "OK",
-              onPress: () => navigation.reset({
-                index: 0,
-                routes: [{ name: "Login" }],
-              }),
-            },
-          ]
-        );
+        requireSession("Please login again to import backup data.");
         return;
       }
 
@@ -279,6 +403,25 @@ const Profile = ({ navigation, route }) => {
     }
   };
 
+  const handleOpenSecurity = () => {
+    if (!userPin) {
+      requireSession("Please login again to access security settings.");
+      return;
+    }
+    navigation.navigate("SecuritySettings", {
+      username: username,
+      userPin: userPin,
+    });
+  };
+
+  const closeAuthModal = () => {
+    setShowAuthModal(false);
+    setAuthPin("");
+    setSelectedBackupContent(null);
+    setIsImporting(false);
+    setIsAuthenticating(false);
+  };
+
   const authenticateForOperation = async () => {
     setIsAuthenticating(true);
 
@@ -348,7 +491,7 @@ const Profile = ({ navigation, route }) => {
 
   const performExport = async (validatedPin) => {
     try {
-      setIsLoading(true);
+      setWorking("export");
       // Get cards data for this user from encrypted storage
       const cards = await SecureStorage.loadCardsWithPin(
         username,
@@ -432,13 +575,13 @@ const Profile = ({ navigation, route }) => {
       console.error("Error creating backup:", error);
       Alert.alert("Export Error", `Failed to create backup: ${error.message}`);
     } finally {
-      setIsLoading(false);
+      setWorking(null);
     }
   };
 
   const performImport = async (validatedPin) => {
     try {
-      setIsLoading(true);
+      setWorking("import");
 
       if (!selectedBackupContent) {
         Alert.alert("Error", "No backup file selected.");
@@ -532,7 +675,7 @@ const Profile = ({ navigation, route }) => {
 
       Alert.alert("Import Failed", errorMessage);
     } finally {
-      setIsLoading(false);
+      setWorking(null);
       setSelectedBackupContent(null);
       setIsImporting(false);
     }
@@ -560,6 +703,7 @@ const Profile = ({ navigation, route }) => {
 
       // Save merged cards
       await SecureStorage.saveCardsWithPin(username, validatedPin, mergedCards);
+      setCardCount(mergedCards.length);
 
       Alert.alert(
         "Import Successful",
@@ -575,6 +719,7 @@ const Profile = ({ navigation, route }) => {
     try {
       // Replace all cards with backup cards
       await SecureStorage.saveCardsWithPin(username, validatedPin, backupCards);
+      setCardCount(backupCards.length);
 
       Alert.alert(
         "Import Successful",
@@ -587,273 +732,276 @@ const Profile = ({ navigation, route }) => {
   };
 
   const handleLogout = () => {
-    Alert.alert("Logout", "Are you sure you want to logout?", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Logout",
-        style: "destructive",
-        onPress: () => {
-          navigation.reset({
-            index: 0,
-            routes: [{ name: "Login" }],
-          });
-        },
-      },
-    ]);
+    setShowLogoutModal(false);
+    navigation.reset({
+      index: 0,
+      routes: [{ name: "Login" }],
+    });
   };
 
+  const cardSummary =
+    cardCount === null
+      ? null
+      : cardCount === 0
+        ? "No cards saved yet"
+        : `${cardCount} ${cardCount === 1 ? "card" : "cards"} saved on this device`;
+
+  const securitySummary = biometricInfo.isEnabled
+    ? "PIN · Biometric unlock on"
+    : "PIN · Biometric unlock off";
+
   return (
-    <View className="flex-1 mt-16 px-6 items-center">
-      {/* Header */}
-      <View className="items-center mb-8">
-        <Text className="text-[#b3c6d4] mt-16 text-[32px] font-poppins-bold">
-          Profile
-        </Text>
-        <View className="w-16 h-0.5 mt-[-2] bg-[#b3c6d4]"></View>
-      </View>
+    <SafeAreaView className="flex-1" style={{ backgroundColor: BG }}>
+      <StatusBar barStyle="light-content" />
 
-      {/* Profile Image and Name */}
-      <View className="items-center flex-col justify-center mb-8">
-        <TouchableOpacity
-          onPress={pickImage}
-          className="w-24 h-24 rounded-full bg-gray-300 mb-4 overflow-hidden relative"
-        >
-          {isLoading ? (
-            <View className="w-full h-full justify-center items-center bg-gray-400">
-              <ActivityIndicator size="small" color="#ffffff" />
-            </View>
-          ) : (
-            <Image
-              source={profileImage ? { uri: profileImage } : defaultProfileImage}
-              className="w-full h-full"
-              resizeMode="cover"
-            />
-          )}
-        </TouchableOpacity>
-        <Text className="text-white text-[20px] font-poppins-bold">
-          {username}
-        </Text>
-        <TouchableOpacity onPress={pickImage}>
-          <Text className="text-blue-400 text-sm mt-1">
-            Tap to change photo
-          </Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* Action Buttons */}
-      <BlurView
-        intensity={10}
-        tint="dark"
-        className="rounded-2xl py-4 flex flex-col justify-center items-center"
-        style={{
-          backgroundColor: "rgba(10, 25, 50, 0.4)",
-          borderWidth: 2,
-          borderColor: "rgba(70, 130, 180, 0.25)",
-          shadowColor: "#000",
-          shadowOffset: { width: 0, height: 8 },
-          shadowOpacity: 0.25,
-          shadowRadius: 30,
-          elevation: 12,
-          width: 332,
-          height: "auto",
-          overflow: "hidden",
-        }}
-      >
-        <TouchableOpacity
-          onPress={handleExportData}
-          className="flex-row items-center bg-[#3b3b3b] rounded-[15px] mb-3 px-3"
-          style={{ width: 285 }}
-        >
-          <ExportIcon fill="#b6ccd7" />
-          <Text
-            className="flex-1 text-lg font-poppins ml-2 text-[#b6ccd7]"
-            style={{ height: 45, textAlignVertical: "center" }}
-          >
-            Export Backup
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          onPress={handleImportData}
-          className="flex-row items-center bg-[#3b3b3b] rounded-[15px] mb-3 px-3"
-          style={{ width: 285 }}
-        >
-          <ImportIcon fill="#b6ccd7" />
-          <Text
-            className="flex-1 text-lg font-poppins ml-2 text-[#b6ccd7]"
-            style={{ height: 45, textAlignVertical: "center" }}
-          >
-            Import Backup
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          onPress={() => {
-            if (!userPin) {
-              Alert.alert(
-                "Authentication Required",
-                "Please login again to access security settings.",
-                [
-                  {
-                    text: "OK",
-                    onPress: () => navigation.reset({
-                      index: 0,
-                      routes: [{ name: "Login" }],
-                    }),
-                  },
-                ]
-              );
-              return;
-            }
-            navigation.navigate("SecuritySettings", {
+      {/* Top bar: back only; the person's name is this screen's heading */}
+      <View className="flex-row items-center px-5 pt-2 pb-1">
+        <Pressable
+          onPress={() =>
+            navigation.navigate("Home", {
               username: username,
               userPin: userPin,
-            });
+            })
+          }
+          accessibilityRole="button"
+          accessibilityLabel="Back to cards"
+          hitSlop={8}
+          className="items-center justify-center rounded-full"
+          style={{
+            width: 44,
+            height: 44,
+            backgroundColor: SURFACE,
+            borderWidth: 1,
+            borderColor: HAIRLINE,
           }}
-          className="flex-row items-center bg-[#3b3b3b] rounded-[15px] mb-3 px-3"
-          style={{ width: 285 }}
         >
-          <SecurityIcon fill="#b6ccd7" />
-          <Text
-            className="flex-1 text-lg font-poppins ml-2 text-[#b6ccd7]"
-            style={{ height: 45, textAlignVertical: "center" }}
-          >
-            Security Settings
-          </Text>
-        </TouchableOpacity>
+          <MaterialCommunityIcons name="chevron-left" size={26} color="#ffffff" />
+        </Pressable>
+      </View>
 
-        <View className="flex-row gap-4 mb-4 max-w-[285px]">
-          <TouchableOpacity
-            onPress={() => {
-              navigation.navigate("Home", {
-                username: username,
-                userPin: userPin,
-              });
-            }}
-            className="flex-1 bg-[#00c851] rounded-[15px] py-3 items-center justify-center"
-          >
-            <Text className="text-lg text-white text-center font-poppins-bold">
-              DONE
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            onPress={handleLogout}
-            className="flex-1 bg-[#ff914d] rounded-[15px] py-3 items-center justify-center"
-          >
-            <Text className="text-lg font-poppins text-black text-center">
-              Log Out
-            </Text>
-          </TouchableOpacity>
-        </View>
-      </BlurView>
-
-
-
-      {/* Authentication Modal */}
-      <Modal
-        visible={showAuthModal}
-        transparent={true}
-        animationType="fade"
-        onRequestClose={() => {
-          setShowAuthModal(false);
-          setAuthPin("");
-          setSelectedBackupContent(null);
-          setIsImporting(false);
-          setIsAuthenticating(false);
-        }}
+      <ScrollView
+        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 32 }}
+        showsVerticalScrollIndicator={false}
       >
-        <View className="flex-1 justify-center items-center bg-black/50">
-          <BlurView
-            intensity={20}
-            tint="dark"
-            className="rounded-2xl p-6 mx-4"
-            style={{
-              backgroundColor: "rgba(10, 25, 50, 0.9)",
-              borderWidth: 1,
-              borderColor: "rgba(70, 130, 180, 0.3)",
-              minWidth: 300,
-            }}
+        {/* Identity */}
+        <View className="items-center" style={{ marginTop: 4 }}>
+          <Pressable
+            onPress={pickImage}
+            disabled={isLoading}
+            accessibilityRole="button"
+            accessibilityLabel="Change profile photo"
+            accessibilityState={{ busy: isLoading }}
+            hitSlop={6}
           >
-            <Text className="text-white text-xl font-poppins-bold text-center mb-4">
-              Authentication Required
-            </Text>
-
-            <Text className="text-[#b6ccd7] text-center mb-6">
-              {isImporting
-                ? "Please authenticate to import backup data"
-                : "Please authenticate to export your cards data"}
-            </Text>
-
-            {biometricInfo.isEnabled && (
-              <TouchableOpacity
-                onPress={tryBiometricAuth}
-                disabled={isAuthenticating}
-                className="bg-[#00c851] rounded-[15px] py-3 mb-4 flex-row items-center justify-center"
-              >
-                {isAuthenticating ? (
-                  <ActivityIndicator size="small" color="#ffffff" />
-                ) : (
-                  <>
-                    <SecurityIcon fill="#ffffff" />
-                    <Text className="text-white font-poppins-bold ml-2">
-                      Use Biometric
-                    </Text>
-                  </>
-                )}
-              </TouchableOpacity>
-            )}
-
-            <Text className="text-[#b6ccd7] text-center mb-3">
-              {biometricInfo.isEnabled
-                ? "Or enter your PIN:"
-                : "Enter your PIN:"}
-            </Text>
-
-            <TextInput
-              value={authPin}
-              onChangeText={setAuthPin}
-              placeholder="Enter 4–6 digit PIN"
-              placeholderTextColor="#666"
-              secureTextEntry
-              keyboardType="numeric"
-              maxLength={6}
-              className="bg-[#3b3b3b] text-white p-3 rounded-[10px] mb-4 text-center text-lg font-poppins"
-            />
-
-            <View className="flex-row gap-3">
-              <TouchableOpacity
-                onPress={() => {
-                  setShowAuthModal(false);
-                  setAuthPin("");
-                  setSelectedBackupContent(null);
-                  setIsImporting(false);
+            <View
+              style={{
+                padding: 3,
+                borderRadius: AVATAR,
+                borderWidth: 1,
+                borderColor: "rgba(255,255,255,0.16)",
+              }}
+            >
+              <View
+                style={{
+                  width: AVATAR,
+                  height: AVATAR,
+                  borderRadius: AVATAR / 2,
+                  overflow: "hidden",
+                  backgroundColor: SURFACE,
                 }}
-                disabled={isAuthenticating}
-                className="flex-1 bg-[#6c757d] rounded-[15px] py-3"
               >
-                <Text className="text-white font-poppins text-center">
-                  Cancel
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                onPress={authenticateForOperation}
-                className={`flex-1 rounded-[15px] py-3 bg-[#007bff]`}
-              >
-                {isAuthenticating ? (
-                  <ActivityIndicator size="small" color="#ffffff" />
+                {isLoading ? (
+                  <View className="flex-1 items-center justify-center">
+                    <ActivityIndicator size="small" color="#ffffff" />
+                  </View>
                 ) : (
-                  <Text className="flex-1 text-white font-poppins text-center">
-                    Verify
-                  </Text>
+                  <Image
+                    source={profileImage ? { uri: profileImage } : defaultProfileImage}
+                    style={{ width: AVATAR, height: AVATAR }}
+                    resizeMode="cover"
+                  />
                 )}
-              </TouchableOpacity>
+              </View>
             </View>
-          </BlurView>
+            {/* Camera badge, ringed in the page color so it reads as cut into the avatar */}
+            <View
+              style={{
+                position: "absolute",
+                right: 0,
+                bottom: 0,
+                width: 34,
+                height: 34,
+                borderRadius: 17,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: ACCENT,
+                borderWidth: 3,
+                borderColor: BG,
+              }}
+            >
+              <MaterialCommunityIcons name="camera" size={16} color={CTA_INK} />
+            </View>
+          </Pressable>
+
+          <Text
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.4}
+            accessibilityRole="header"
+            style={{ ...TYPE.title, color: "#ffffff", marginTop: 16 }}
+          >
+            {username}
+          </Text>
+          {cardSummary && (
+            <Text
+              maxFontSizeMultiplier={1.4}
+              style={{ ...TYPE.caption, color: MUTED, marginTop: 4 }}
+            >
+              {cardSummary}
+            </Text>
+          )}
         </View>
-      </Modal>
-    </View>
+
+        <View style={{ marginTop: 36 }}>
+          <SectionLabel>Backup</SectionLabel>
+          <Group>
+            <Row
+              icon="tray-arrow-up"
+              title="Export backup"
+              subtitle="Save a copy of your cards as a file"
+              onPress={handleExportData}
+              busy={working === "export"}
+            />
+            <Row
+              icon="tray-arrow-down"
+              title="Import backup"
+              subtitle="Restore cards from a backup file"
+              onPress={handleImportData}
+              busy={working === "import"}
+            />
+          </Group>
+        </View>
+
+        <View style={{ marginTop: 28 }}>
+          <SectionLabel>Security</SectionLabel>
+          <Group>
+            <Row
+              icon="shield-lock-outline"
+              title="Security settings"
+              subtitle={securitySummary}
+              onPress={handleOpenSecurity}
+            />
+          </Group>
+        </View>
+
+        <View style={{ marginTop: 28 }}>
+          <Group>
+            <Row
+              icon="logout"
+              title="Log out"
+              onPress={() => setShowLogoutModal(true)}
+              danger
+            />
+          </Group>
+        </View>
+
+        <Text
+          maxFontSizeMultiplier={1.3}
+          style={{ ...TYPE.helper, color: PLACEHOLDER, textAlign: "center", marginTop: 24 }}
+        >
+          WalletMate {APP_VERSION}
+        </Text>
+      </ScrollView>
+
+      {/* Confirm it's the owner before backup data leaves or enters the vault */}
+      <InvalidModal
+        visible={showAuthModal}
+        onCancel={closeAuthModal}
+        onConfirm={authenticateForOperation}
+        title="Confirm it's you"
+        description={
+          isImporting
+            ? "Verify to import this backup into your cards."
+            : "Verify to export your cards to a backup file."
+        }
+        icon="shield-lock-outline"
+        cancelText="Cancel"
+        confirmText="Verify"
+        confirmDisabled={authPin.length < 4}
+        busy={isAuthenticating}
+      >
+        {biometricInfo.isEnabled && (
+          <>
+            <Pressable
+              onPress={tryBiometricAuth}
+              disabled={isAuthenticating}
+              accessibilityRole="button"
+              android_ripple={{ color: "rgba(255,255,255,0.12)" }}
+              style={{
+                height: 50,
+                borderRadius: 25,
+                overflow: "hidden",
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 8,
+                backgroundColor: SURFACE,
+                borderWidth: 1,
+                borderColor: HAIRLINE,
+              }}
+            >
+              <MaterialCommunityIcons name="fingerprint" size={20} color={ACCENT} />
+              <Text maxFontSizeMultiplier={1.3} style={{ ...TYPE.secondary, color: "#ffffff" }}>
+                Use biometrics
+              </Text>
+            </Pressable>
+            <View className="flex-row items-center" style={{ gap: 12, marginVertical: 16 }}>
+              <View style={{ flex: 1, height: 1, backgroundColor: HAIRLINE }} />
+              <Text maxFontSizeMultiplier={1.3} style={{ ...TYPE.caption, color: MUTED }}>
+                or enter your PIN
+              </Text>
+              <View style={{ flex: 1, height: 1, backgroundColor: HAIRLINE }} />
+            </View>
+          </>
+        )}
+        <TextInput
+          value={authPin}
+          onChangeText={(text) => setAuthPin(text.replace(/\D/g, ""))}
+          placeholder="••••"
+          placeholderTextColor={PLACEHOLDER}
+          accessibilityLabel="PIN"
+          secureTextEntry
+          autoFocus={!biometricInfo.isEnabled}
+          keyboardType="number-pad"
+          maxLength={6}
+          cursorColor={ACCENT}
+          onSubmitEditing={() => authPin.length >= 4 && authenticateForOperation()}
+          className="rounded-[14px] px-4"
+          style={{
+            ...TYPE.dataInput,
+            letterSpacing: 8,
+            textAlign: "center",
+            color: "#ffffff",
+            minHeight: 52,
+            backgroundColor: SURFACE,
+            borderWidth: 1,
+            borderColor: HAIRLINE,
+          }}
+        />
+      </InvalidModal>
+
+      <InvalidModal
+        visible={showLogoutModal}
+        onCancel={() => setShowLogoutModal(false)}
+        onConfirm={handleLogout}
+        title="Log out?"
+        description="You'll return to the login screen. Your cards stay saved on this device."
+        icon="logout"
+        confirmIcon="logout"
+        cancelText="Cancel"
+        confirmText="Log out"
+        destructive
+      />
+    </SafeAreaView>
   );
 };
 

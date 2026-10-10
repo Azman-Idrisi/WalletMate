@@ -56,6 +56,8 @@ const AppModal = ({
   confirmText = "OK",
   destructive = false,
   icon,
+  confirmIcon,
+  confirmDisabled = false,
   busy = false,
   children,
 }) => {
@@ -146,8 +148,8 @@ const AppModal = ({
                 onPress={onConfirm}
                 fill={tone}
                 ink={destructive ? "#ffffff" : "#04210e"}
-                icon={destructive ? "trash-can-outline" : undefined}
-                disabled={busy}
+                icon={confirmIcon !== undefined ? confirmIcon : destructive ? "trash-can-outline" : undefined}
+                disabled={busy || confirmDisabled}
                 busy={busy}
               />
             )}
