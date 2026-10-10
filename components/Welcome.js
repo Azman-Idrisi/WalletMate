@@ -66,14 +66,19 @@ const Welcome = ({ username, navigation, userPin, onAddCard }) => {
             accessibilityRole="button"
             accessibilityLabel="Add a card"
             hitSlop={6}
-            className="items-center justify-center rounded-full"
-            style={({ pressed }) => ({
+            android_ripple={{ color: "rgba(255,255,255,0.12)" }}
+            // Static style, no className: NativeWind drops function-form style next to className
+            style={{
               width: 44,
               height: 44,
-              backgroundColor: pressed ? "rgba(255,255,255,0.1)" : SURFACE,
+              borderRadius: 22,
+              overflow: "hidden",
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: SURFACE,
               borderWidth: 1,
               borderColor: HAIRLINE,
-            })}
+            }}
           >
             <MaterialCommunityIcons name="plus" size={22} color="#ffffff" />
           </Pressable>

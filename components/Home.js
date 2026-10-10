@@ -172,25 +172,58 @@ const SwipeableCard = ({ width, height, onSwipeLeft, onSwipeRight, children }) =
 // Crop every source to the badge's own aspect so all brands render at the same visual size.
 const BADGE_W = 60;
 const BADGE_ASPECT = 1.586;
-const BrandBadge = ({ source }) => {
+const BrandBadge = ({ source, size = BADGE_W }) => {
   const { width = 1, height = 1 } = Image.resolveAssetSource(source) || {};
-  const boxH = Math.round(BADGE_W / BADGE_ASPECT);
-  const imgH = Math.round(BADGE_W / (width / height));
+  const boxH = Math.round(size / BADGE_ASPECT);
+  const imgH = Math.round(size / (width / height));
   return (
     <View
       style={{
-        width: BADGE_W,
+        width: size,
         height: boxH,
-        borderRadius: 6,
+        borderRadius: size > 40 ? 6 : 4,
         overflow: "hidden",
         alignItems: "center",
         justifyContent: "center",
       }}
     >
-      <Image source={source} style={{ width: BADGE_W, height: imgH }} resizeMode="stretch" />
+      <Image source={source} style={{ width: size, height: imgH }} resizeMode="stretch" />
     </View>
   );
 };
+
+// Compact identity row for the delete warning: shows exactly which card is about to go
+const CardSummary = ({ card }) => (
+  <View
+    className="flex-row items-center rounded-[14px] gap-3"
+    style={{ padding: 12, backgroundColor: SURFACE, borderWidth: 1, borderColor: HAIRLINE }}
+  >
+    <View
+      style={{
+        width: 44,
+        height: 28,
+        borderRadius: 5,
+        overflow: "hidden",
+        backgroundColor: card.skin?.image ? "#101026" : card.color?.color || "#49475b",
+        borderWidth: 1,
+        borderColor: "rgba(255,255,255,0.14)",
+      }}
+    >
+      {card.skin?.image && (
+        <Image source={card.skin.image} style={{ width: 44, height: 28 }} resizeMode="cover" />
+      )}
+    </View>
+    <View className="flex-1">
+      <Text numberOfLines={1} maxFontSizeMultiplier={1.3} style={{ ...TYPE.cardValue, color: "#ffffff" }}>
+        {(card.name || "Card").toUpperCase()}
+      </Text>
+      <Text maxFontSizeMultiplier={1.3} style={{ ...TYPE.cardValue, fontSize: 13, color: MUTED }}>
+        •••• {lastFour(card.cardNumber)}
+      </Text>
+    </View>
+    {card.flag?.image && <BrandBadge source={card.flag.image} size={38} />}
+  </View>
+);
 
 // The card face. Layout and type tokens mirror the AddCard live preview so a saved card looks like what was built.
 const WalletCard = ({ item, index, width, height, revealed, onPress, onCopy, onLongPress }) => {
@@ -329,6 +362,7 @@ const Home = ({ navigation, route }) => {
 
   const [confirmDeleteVisible, setConfirmDeleteVisible] = useState(false);
   const [cardToDelete, setCardToDelete] = useState(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const [revealedCards, setRevealedCards] = useState({});
   const hideTimers = useRef({});
@@ -552,8 +586,14 @@ const Home = ({ navigation, route }) => {
     setConfirmDeleteVisible(true);
   };
 
+  const closeDeleteWarning = () => {
+    setConfirmDeleteVisible(false);
+    setCardToDelete(null);
+  };
+
   const confirmDeleteCard = async () => {
-    if (!cardToDelete) return;
+    if (!cardToDelete || isDeleting) return;
+    setIsDeleting(true);
     try {
       const updatedCards = cards.filter((c) => c.id !== cardToDelete.id);
       await SecureStorage.saveCardsWithPin(username, userPin, updatedCards);
@@ -561,11 +601,13 @@ const Home = ({ navigation, route }) => {
         LayoutAnimation.configureNext(LayoutAnimation.create(240, "easeInEaseOut", "opacity"));
       }
       setCards(updatedCards);
+      closeDeleteWarning();
+      showToast("Card deleted");
     } catch (error) {
-      Alert.alert("Error", "Failed to delete card. Please try again.");
+      // Leave the warning open so the user can retry or back out
+      Alert.alert("Couldn't delete card", "Nothing was removed. Please try again.");
     } finally {
-      setConfirmDeleteVisible(false);
-      setCardToDelete(null);
+      setIsDeleting(false);
     }
   };
 
@@ -667,12 +709,18 @@ const Home = ({ navigation, route }) => {
         <Pressable
           onPress={openAddCard}
           accessibilityRole="button"
-          className="mt-5 flex-row items-center gap-2 rounded-full px-6"
-          style={({ pressed }) => ({
+          android_ripple={{ color: "rgba(4,33,14,0.18)" }}
+          style={{
+            marginTop: 20,
             height: 48,
+            paddingHorizontal: 24,
+            borderRadius: 24,
+            overflow: "hidden",
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 8,
             backgroundColor: ACCENT,
-            opacity: pressed ? 0.85 : 1,
-          })}
+          }}
         >
           <MaterialCommunityIcons name="plus" size={20} color={CTA_INK} />
           <Text maxFontSizeMultiplier={1.3} style={{ ...TYPE.button, fontSize: 15, color: CTA_INK }}>
@@ -842,20 +890,16 @@ const Home = ({ navigation, route }) => {
       <InvalidModal
         visible={confirmDeleteVisible}
         title="Delete this card?"
-        description={
-          cardToDelete
-            ? `The card ending in ${lastFour(cardToDelete.cardNumber)} will be removed from this device. This can't be undone.`
-            : ""
-        }
-        cancelText="Keep card"
-        confirmText="Delete"
+        description="It will be permanently removed from this device. This can't be undone."
+        cancelText="Cancel"
+        confirmText="Delete card"
         destructive
-        onCancel={() => {
-          setConfirmDeleteVisible(false);
-          setCardToDelete(null);
-        }}
+        busy={isDeleting}
+        onCancel={closeDeleteWarning}
         onConfirm={confirmDeleteCard}
-      />
+      >
+        {cardToDelete && <CardSummary card={cardToDelete} />}
+      </InvalidModal>
 
       {/* PIN prompt, used to unlock card details when biometrics are off */}
       <Modal
