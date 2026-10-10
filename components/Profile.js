@@ -20,6 +20,7 @@ import * as DocumentPicker from "expo-document-picker";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import SecureStorage from "../utils/SecureStorage";
 import InvalidModal from "./InvalidModal";
+import { SectionLabel, Group, Row } from "./SettingsList";
 import { TYPE } from "../constants/typography";
 
 const defaultProfileImage = require("../assets/front.png");
@@ -29,7 +30,6 @@ const APP_VERSION = require("../app.json").expo.version;
 const BG = "#101026";
 const SURFACE = "rgba(255,255,255,0.05)";
 const HAIRLINE = "rgba(255,255,255,0.08)";
-const TILE = "rgba(255,255,255,0.06)";
 const MUTED = "#b6ccd7";
 const PLACEHOLDER = "#8797ab";
 const ACCENT = "#00c851";
@@ -37,107 +37,6 @@ const CTA_INK = "#04210e";
 const DANGER = "#e5484d";
 
 const AVATAR = 96;
-const ROW_TILE = 40;
-const ROW_PAD = 16;
-const ROW_GAP = 14;
-
-const SectionLabel = ({ children }) => (
-  <Text
-    maxFontSizeMultiplier={1.3}
-    accessibilityRole="header"
-    style={{ ...TYPE.label, color: MUTED, marginLeft: 4, marginBottom: 10 }}
-  >
-    {children}
-  </Text>
-);
-
-// One rounded group; rows inside share it and are split by inset hairlines (Material 3 list grouping)
-const Group = ({ children }) => {
-  const rows = React.Children.toArray(children).filter(Boolean);
-  return (
-    <View
-      style={{
-        borderRadius: 20,
-        overflow: "hidden",
-        backgroundColor: SURFACE,
-        borderWidth: 1,
-        borderColor: HAIRLINE,
-      }}
-    >
-      {rows.map((row, i) => (
-        <React.Fragment key={i}>
-          {i > 0 && (
-            <View
-              style={{
-                height: 1,
-                backgroundColor: HAIRLINE,
-                marginLeft: ROW_PAD + ROW_TILE + ROW_GAP,
-              }}
-            />
-          )}
-          {row}
-        </React.Fragment>
-      ))}
-    </View>
-  );
-};
-
-// Static style only: NativeWind drops function-form `style` next to className
-const Row = ({ icon, title, subtitle, onPress, busy, danger }) => {
-  const ink = danger ? DANGER : "#ffffff";
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={busy}
-      accessibilityRole="button"
-      accessibilityLabel={title}
-      accessibilityHint={subtitle}
-      accessibilityState={{ busy: !!busy }}
-      android_ripple={{ color: "rgba(255,255,255,0.08)" }}
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        minHeight: 68,
-        paddingHorizontal: ROW_PAD,
-        paddingVertical: 12,
-        gap: ROW_GAP,
-      }}
-    >
-      <View
-        style={{
-          width: ROW_TILE,
-          height: ROW_TILE,
-          borderRadius: 12,
-          alignItems: "center",
-          justifyContent: "center",
-          backgroundColor: danger ? "rgba(229,72,77,0.12)" : TILE,
-        }}
-      >
-        <MaterialCommunityIcons name={icon} size={20} color={ink} />
-      </View>
-      <View style={{ flex: 1 }}>
-        <Text maxFontSizeMultiplier={1.4} style={{ ...TYPE.secondary, color: ink }}>
-          {title}
-        </Text>
-        {subtitle ? (
-          <Text
-            maxFontSizeMultiplier={1.4}
-            style={{ ...TYPE.caption, color: MUTED, marginTop: 2 }}
-          >
-            {subtitle}
-          </Text>
-        ) : null}
-      </View>
-      {busy ? (
-        <ActivityIndicator size="small" color={MUTED} />
-      ) : (
-        !danger && (
-          <MaterialCommunityIcons name="chevron-right" size={22} color={PLACEHOLDER} />
-        )
-      )}
-    </Pressable>
-  );
-};
 
 const Profile = ({ navigation, route }) => {
   const { username, userPin } = route.params || {};

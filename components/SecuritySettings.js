@@ -3,22 +3,124 @@ import {
   StatusBar,
   Text,
   View,
-  TouchableOpacity,
+  Pressable,
   Alert,
   ScrollView,
   TextInput,
+  Switch,
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { BlurView } from "expo-blur";
+import Svg, { Defs, LinearGradient, Stop, Rect } from "react-native-svg";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 
 import SecureStorage from "../utils/SecureStorage";
-import {
-  LockIcon2,
-  ShieldIcon,
-  TrashIcon,
-  InfoIcon,
-  BiometricIcon2,
-} from "../constants";
+import InvalidModal from "./InvalidModal";
+import { SectionLabel, Group, Row } from "./SettingsList";
+import { TYPE } from "../constants/typography";
+
+// Screen palette: same tokens as Home, Add Card and Profile
+const BG = "#101026";
+const SURFACE = "rgba(255,255,255,0.05)";
+const HAIRLINE = "rgba(255,255,255,0.08)";
+const MUTED = "#b6ccd7";
+const PLACEHOLDER = "#8797ab";
+const ACCENT = "#00c851";
+const CTA_INK = "#04210e";
+const ERROR = "#ff6b6b";
+const WARNING = "#f5b74e";
+
+const BIOMETRIC_NAMES = { 1: "Fingerprint", 2: "Face recognition", 3: "Iris" };
+
+const formatDate = (date) => {
+  try {
+    return date.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  } catch (error) {
+    return date.toDateString();
+  }
+};
+
+const BackButton = ({ onPress }) => (
+  <Pressable
+    onPress={onPress}
+    accessibilityRole="button"
+    accessibilityLabel="Back to profile"
+    hitSlop={8}
+    className="items-center justify-center rounded-full"
+    style={{ width: 44, height: 44, backgroundColor: SURFACE, borderWidth: 1, borderColor: HAIRLINE }}
+  >
+    <MaterialCommunityIcons name="chevron-left" size={26} color="#ffffff" />
+  </Pressable>
+);
+
+// One line of the protection summary: what it is, and whether it's working for you
+const StatusLine = ({ icon, label, value, good }) => (
+  <View className="flex-row items-center" style={{ gap: 12, minHeight: 28 }}>
+    <MaterialCommunityIcons name={icon} size={18} color={MUTED} />
+    <Text maxFontSizeMultiplier={1.4} style={{ ...TYPE.body, color: MUTED, flex: 1 }}>
+      {label}
+    </Text>
+    <View className="flex-row items-center" style={{ gap: 6 }}>
+      <MaterialCommunityIcons
+        name={good ? "check-circle" : "minus-circle-outline"}
+        size={15}
+        color={good ? ACCENT : WARNING}
+      />
+      <Text maxFontSizeMultiplier={1.4} style={{ ...TYPE.action, color: good ? "#ffffff" : WARNING }}>
+        {value}
+      </Text>
+    </View>
+  </View>
+);
+
+const PinField = ({ label, value, onChangeText, error, autoFocus, onSubmitEditing, onBlur, inputRef, returnKeyType }) => (
+  <View>
+    <Text maxFontSizeMultiplier={1.3} style={{ ...TYPE.label, color: MUTED, marginBottom: 8 }}>
+      {label}
+    </Text>
+    <TextInput
+      ref={inputRef}
+      value={value}
+      onChangeText={(text) => onChangeText(text.replace(/\D/g, ""))}
+      placeholder="••••"
+      placeholderTextColor={PLACEHOLDER}
+      accessibilityLabel={label}
+      secureTextEntry
+      autoFocus={autoFocus}
+      keyboardType="number-pad"
+      maxLength={6}
+      cursorColor={ACCENT}
+      returnKeyType={returnKeyType}
+      onSubmitEditing={onSubmitEditing}
+      onBlur={onBlur}
+      blurOnSubmit={false}
+      // PINs are never offered to password managers, which can also mirror one secure field into another
+      autoComplete="off"
+      importantForAutofill="no"
+      textContentType="none"
+      className="rounded-[14px] px-4"
+      style={{
+        ...TYPE.dataInput,
+        letterSpacing: 6,
+        color: "#ffffff",
+        minHeight: 52,
+        backgroundColor: SURFACE,
+        borderWidth: 1,
+        borderColor: error ? ERROR : HAIRLINE,
+      }}
+    />
+    {error ? (
+      <View className="flex-row items-center mt-1.5" style={{ gap: 6 }}>
+        <MaterialCommunityIcons name="alert-circle-outline" size={14} color={ERROR} />
+        <Text maxFontSizeMultiplier={1.4} style={{ ...TYPE.helper, color: ERROR }}>
+          {error}
+        </Text>
+      </View>
+    ) : null}
+  </View>
+);
 
 const SecuritySettings = ({ route, navigation }) => {
   const { username, userPin } = route.params || {};
@@ -28,14 +130,20 @@ const SecuritySettings = ({ route, navigation }) => {
   const [showChangePinForm, setShowChangePinForm] = useState(false);
   const [securityInfo, setSecurityInfo] = useState({});
   const [isKeychainSupported, setIsKeychainSupported] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
+  // Which action is running ("biometric" | "pin" | "delete"), so only that control shows progress
+  const [busy, setBusy] = useState(null);
   const [biometricInfo, setBiometricInfo] = useState({
     isSupported: false,
     isEnabled: false,
     supportedTypes: [],
   });
+  const [showDisableBiometric, setShowDisableBiometric] = useState(false);
   const [showPinModal, setShowPinModal] = useState(false);
   const [confirmationPin, setConfirmationPin] = useState("");
+  const newPinRef = React.useRef(null);
+  const confirmPinRef = React.useRef(null);
+  // "Same as current" waits until the new PIN is finished, not every keystroke
+  const [newPinDone, setNewPinDone] = useState(false);
 
   useEffect(() => {
     loadSecurityInfo();
@@ -52,7 +160,7 @@ const SecuritySettings = ({ route, navigation }) => {
       setBiometricInfo({
         isSupported: biometricSupport.isSupported,
         isEnabled: biometricEnabled,
-        supportedTypes: biometricSupport.supportedTypes,
+        supportedTypes: biometricSupport.supportedTypes || [],
         hasHardware: biometricSupport.hasHardware,
         isEnrolled: biometricSupport.isEnrolled,
       });
@@ -96,7 +204,7 @@ const SecuritySettings = ({ route, navigation }) => {
       return;
     }
 
-    setIsLoading(true);
+    setBusy("pin");
 
     try {
       // Use the dedicated PIN change method that handles all edge cases
@@ -123,39 +231,22 @@ const SecuritySettings = ({ route, navigation }) => {
     } catch (error) {
       Alert.alert("Error", "Failed to change PIN. Please try again.");
     } finally {
-      setIsLoading(false);
+      setBusy(null);
     }
   };
 
-  const handleClearAllData = () => {
-    Alert.alert(
-      "⚠️ Warning",
-      "This will permanently delete ALL your card data and account information. This action cannot be undone!\n\nAre you absolutely sure?",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Delete Everything",
-          style: "destructive",
-          onPress: () => {
-            Alert.alert(
-              "Final Confirmation",
-              "Last chance! This will delete everything. Type your current PIN to confirm.",
-              [
-                { text: "Cancel", style: "cancel" },
-                {
-                  text: "I'm Sure",
-                  style: "destructive",
-                  onPress: showPinConfirmationForDelete,
-                },
-              ]
-            );
-          },
-        },
-      ]
-    );
+  const toggleChangePinForm = () => {
+    if (showChangePinForm) {
+      setCurrentPin("");
+      setNewPin("");
+      setConfirmNewPin("");
+      setNewPinDone(false);
+    }
+    setShowChangePinForm(!showChangePinForm);
   };
 
-  const showPinConfirmationForDelete = () => {
+  // The PIN prompt is the confirmation: deleting needs proof it's the owner, not more taps
+  const handleClearAllData = () => {
     setConfirmationPin("");
     setShowPinModal(true);
   };
@@ -172,7 +263,7 @@ const SecuritySettings = ({ route, navigation }) => {
   };
 
   const performDataDeletion = async () => {
-    setIsLoading(true);
+    setBusy("delete");
     try {
       // Clear all user data (this now handles everything including biometric, profile, etc.)
       const success = await SecureStorage.clearUserData(username);
@@ -197,481 +288,378 @@ const SecuritySettings = ({ route, navigation }) => {
       } else {
         throw new Error("Failed to clear user data");
       }
-      } catch (error) {
-        Alert.alert(
-          "Error",
-          `Failed to delete data: ${error.message}. Please try again.`
-        );
-      } finally {
-        setIsLoading(false);
-      }
+    } catch (error) {
+      Alert.alert(
+        "Error",
+        `Failed to delete data: ${error.message}. Please try again.`
+      );
+    } finally {
+      setBusy(null);
+    }
   };
 
+  const disableBiometric = async () => {
+    setShowDisableBiometric(false);
+    setBusy("biometric");
+    try {
+      const success = await SecureStorage.disableBiometricAuth(username);
+      if (success) {
+        setBiometricInfo((prev) => ({ ...prev, isEnabled: false }));
+      } else {
+        Alert.alert("Error", "Failed to disable biometric authentication.");
+      }
+    } catch (error) {
+      Alert.alert("Error", "Failed to disable biometric authentication.");
+    }
+    setBusy(null);
+  };
 
-
+  // The switch itself shows the result, so success needs no alert; failures still explain themselves
   const handleToggleBiometric = async () => {
     if (biometricInfo.isEnabled) {
-      // Disable biometric
-      Alert.alert(
-        "Disable Biometric Authentication",
-        "Are you sure you want to disable biometric authentication? You'll need to use your PIN to login.",
-        [
-          { text: "Cancel", style: "cancel" },
-          {
-            text: "Disable",
-            style: "destructive",
-            onPress: async () => {
-              setIsLoading(true);
-              try {
-                const success =
-                  await SecureStorage.disableBiometricAuth(username);
-                if (success) {
-                  setBiometricInfo((prev) => ({ ...prev, isEnabled: false }));
-                  Alert.alert(
-                    "Success",
-                    "Biometric authentication has been disabled."
-                  );
-                } else {
-                  Alert.alert(
-                    "Error",
-                    "Failed to disable biometric authentication."
-                  );
-                }
-              } catch (error) {
-                Alert.alert(
-                  "Error",
-                  "Failed to disable biometric authentication."
-                );
-              }
-              setIsLoading(false);
-            },
-          },
-        ]
-      );
-    } else {
-      // Enable biometric
-      if (!biometricInfo.isSupported) {
-        Alert.alert(
-          "Biometric Not Available",
-          !biometricInfo.hasHardware
-            ? "This device doesn't support biometric authentication."
-            : "No biometrics are enrolled on this device. Please set up biometrics in your device settings first."
-        );
-        return;
-      }
-
-      setIsLoading(true);
-      try {
-        const permissionResult =
-          await SecureStorage.requestBiometricPermission();
-
-        if (permissionResult.granted) {
-          const success = await SecureStorage.enableBiometricAuth(
-            username,
-            userPin
-          );
-
-          if (success) {
-            setBiometricInfo((prev) => ({ ...prev, isEnabled: true }));
-            Alert.alert(
-              "Success",
-              "Biometric authentication has been enabled! You can now use your biometric to login."
-            );
-          } else {
-            Alert.alert("Error", "Failed to enable biometric authentication.");
-          }
-        } else {
-          Alert.alert("Biometric Setup Cancelled", permissionResult.reason);
-        }
-      } catch (error) {
-        Alert.alert("Error", "Failed to enable biometric authentication.");
-      }
-      setIsLoading(false);
+      setShowDisableBiometric(true);
+      return;
     }
+
+    if (!biometricInfo.isSupported) {
+      Alert.alert(
+        "Biometric Not Available",
+        !biometricInfo.hasHardware
+          ? "This device doesn't support biometric authentication."
+          : "No biometrics are enrolled on this device. Please set up biometrics in your device settings first."
+      );
+      return;
+    }
+
+    setBusy("biometric");
+    try {
+      const permissionResult = await SecureStorage.requestBiometricPermission();
+
+      if (permissionResult.granted) {
+        const success = await SecureStorage.enableBiometricAuth(username, userPin);
+
+        if (success) {
+          setBiometricInfo((prev) => ({ ...prev, isEnabled: true }));
+        } else {
+          Alert.alert("Error", "Failed to enable biometric authentication.");
+        }
+      } else {
+        Alert.alert("Biometric Setup Cancelled", permissionResult.reason);
+      }
+    } catch (error) {
+      Alert.alert("Error", "Failed to enable biometric authentication.");
+    }
+    setBusy(null);
   };
 
   if (!username || !userPin) {
     return (
-      <SafeAreaView className="flex-1">
+      <SafeAreaView className="flex-1" style={{ backgroundColor: BG }}>
         <StatusBar barStyle="light-content" />
-        <View className="flex-1 items-center justify-center">
-          <Text className="text-white text-lg font-poppins">
+        <View className="flex-1 items-center justify-center px-8">
+          <View
+            className="items-center justify-center rounded-full mb-4"
+            style={{ width: 56, height: 56, backgroundColor: SURFACE, borderWidth: 1, borderColor: HAIRLINE }}
+          >
+            <MaterialCommunityIcons name="lock-outline" size={26} color="#ffffff" />
+          </View>
+          <Text maxFontSizeMultiplier={1.4} style={{ ...TYPE.modalTitle, color: "#ffffff", textAlign: "center" }}>
+            Session expired
+          </Text>
+          <Text maxFontSizeMultiplier={1.4} style={{ ...TYPE.body, color: MUTED, textAlign: "center", marginTop: 6 }}>
             Authentication required. Please login again.
           </Text>
-          <TouchableOpacity
-            className="bg-[#00c851] rounded-full py-3 px-6 mt-4"
-            onPress={() => navigation.reset({
-              index: 0,
-              routes: [{ name: "Login" }],
-            })}
+          <Pressable
+            onPress={() => navigation.reset({ index: 0, routes: [{ name: "Login" }] })}
+            accessibilityRole="button"
+            android_ripple={{ color: "rgba(0,0,0,0.12)" }}
+            style={{
+              marginTop: 24,
+              height: 52,
+              paddingHorizontal: 28,
+              borderRadius: 26,
+              overflow: "hidden",
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: ACCENT,
+            }}
           >
-            <Text className="text-white font-poppins-bold">Go to Login</Text>
-          </TouchableOpacity>
+            <Text maxFontSizeMultiplier={1.3} style={{ ...TYPE.button, color: CTA_INK }}>
+              Go to Login
+            </Text>
+          </Pressable>
         </View>
       </SafeAreaView>
     );
   }
 
+  const biometricNames = biometricInfo.supportedTypes
+    .map((type) => BIOMETRIC_NAMES[type] || "Biometric")
+    .join(", ");
+  const hardwareKeys = isKeychainSupported;
+  const protectionTitle = biometricInfo.isEnabled
+    ? "Protected by PIN and biometrics"
+    : "Protected by your PIN";
+
+  const biometricSubtitle = !biometricInfo.isSupported
+    ? biometricInfo.hasHardware
+      ? "Set up biometrics in device settings first"
+      : "Not available on this device"
+    : biometricNames || "Unlock with your fingerprint or face";
+
+  // Inline checks only speak once the input is complete enough to judge
+  const sameAsCurrent =
+    (newPinDone || newPin.length === 6) && currentPin.length >= 4 && newPin === currentPin;
+  const mismatch =
+    confirmNewPin.length >= newPin.length && confirmNewPin.length > 0 && confirmNewPin !== newPin;
+  const canSubmitPin =
+    currentPin.length >= 4 && newPin.length >= 4 && confirmNewPin === newPin && !sameAsCurrent;
+
   return (
-    <SafeAreaView className="flex-1 mt-4">
+    <SafeAreaView className="flex-1" style={{ backgroundColor: BG }}>
       <StatusBar barStyle="light-content" />
-      <ScrollView className="flex-1 px-4">
-        {/* Header */}
-        <View className="items-center mt-8 mb-6">
-          <ShieldIcon stroke="#00c851" width={50} height={50} />
-          <Text className="text-white text-2xl font-poppins-bold mt-4">
-            Security Settings
-          </Text>
-          <Text className="text-[#b6ccd7] text-sm font-poppins mt-2">
-            Manage your account security
-          </Text>
-        </View>
 
-        {/* Security Information Card */}
-        <BlurView
-          intensity={10}
-          tint="dark"
-          className="rounded-2xl px-6 py-4 mb-4"
-          style={{
-            backgroundColor: "rgba(10, 25, 50, 0.4)",
-            borderWidth: 1,
-            borderColor: "rgba(70, 130, 180, 0.25)",
-          }}
-        >
-          <View className="flex-row items-center mb-3">
-            <InfoIcon stroke="#3498db" />
-            <Text className="text-white text-lg font-poppins-bold ml-3">
-              Security Status
-            </Text>
-          </View>
-
-          <View className="space-y-2">
-            <View className="flex-row justify-between">
-              <Text className="text-[#b6ccd7] font-poppins">Username:</Text>
-              <Text className="text-white font-poppins">{username}</Text>
-            </View>
-
-            <View className="flex-row justify-between">
-              <Text className="text-[#b6ccd7] font-poppins">Encryption:</Text>
-              <Text className="text-[#00c851] font-poppins">
-                {securityInfo.encryptionLevel}
-              </Text>
-            </View>
-
-            <View className="flex-row justify-between">
-              <Text className="text-[#b6ccd7] font-poppins">Keychain:</Text>
-              <Text
-                className={`font-poppins ${isKeychainSupported ? "text-[#00c851]" : "text-[#f39c12]"}`}
-              >
-                {isKeychainSupported ? "Supported" : "Not Available"}
-              </Text>
-            </View>
-
-            <View className="flex-row justify-between">
-              <Text className="text-[#b6ccd7] font-poppins">Biometric:</Text>
-              <Text
-                className={`font-poppins ${biometricInfo.isEnabled
-                  ? "text-[#00c851]"
-                  : biometricInfo.isSupported
-                    ? "text-[#f39c12]"
-                    : "text-[#e74c3c]"
-                  }`}
-              >
-                {biometricInfo.isEnabled
-                  ? "Enabled"
-                  : biometricInfo.isSupported
-                    ? "Available"
-                    : "Not Available"}
-              </Text>
-            </View>
-
-            {securityInfo.lastAccess && (
-              <View className="flex-row justify-between">
-                <Text className="text-[#b6ccd7] font-poppins">
-                  Last Access:
-                </Text>
-                <Text className="text-white font-poppins">
-                  {securityInfo.lastAccess.toLocaleDateString()}
-                </Text>
-              </View>
-            )}
-          </View>
-        </BlurView>
-
-        {/* Change PIN Section */}
-        <BlurView
-          intensity={10}
-          tint="dark"
-          className="rounded-2xl px-6 py-4 mb-4"
-          style={{
-            backgroundColor: "rgba(10, 25, 50, 0.4)",
-            borderWidth: 1,
-            borderColor: "rgba(70, 130, 180, 0.25)",
-          }}
-        >
-          <TouchableOpacity
-            className="flex-row items-center justify-between"
-            onPress={() => setShowChangePinForm(!showChangePinForm)}
-          >
-            <View className="flex-row items-center">
-              <LockIcon2 stroke="#b6ccd7" />
-              <Text className="text-white text-lg font-poppins-bold ml-3">
-                Change PIN
-              </Text>
-            </View>
-            <Text className="text-[#b6ccd7] text-2xl">
-              {showChangePinForm ? "−" : "+"}
-            </Text>
-          </TouchableOpacity>
-
-          {showChangePinForm && (
-            <View className="mt-4 space-y-3 gap-2">
-              <TextInput
-                placeholder="Current PIN"
-                placeholderTextColor="#b6ccd7"
-                value={currentPin}
-                onChangeText={setCurrentPin}
-                secureTextEntry
-                keyboardType="numeric"
-                maxLength={6}
-                className="bg-[#3b3b3b] rounded-lg px-4 py-3 text-white font-poppins"
-              />
-
-              <TextInput
-                placeholder="New PIN (4-6 digits)"
-                placeholderTextColor="#b6ccd7"
-                value={newPin}
-                onChangeText={setNewPin}
-                secureTextEntry
-                keyboardType="numeric"
-                maxLength={6}
-                className="bg-[#3b3b3b] rounded-lg px-4 py-3 text-white font-poppins"
-              />
-
-              <TextInput
-                placeholder="Confirm New PIN"
-                placeholderTextColor="#b6ccd7"
-                value={confirmNewPin}
-                onChangeText={setConfirmNewPin}
-                secureTextEntry
-                keyboardType="numeric"
-                maxLength={6}
-                className="bg-[#3b3b3b] rounded-lg px-4 py-3 text-white font-poppins"
-              />
-
-              <TouchableOpacity
-                onPress={handleChangePIN}
-                disabled={isLoading}
-                className={`${isLoading ? "bg-gray-600" : "bg-[#00c851]"} rounded-lg py-3 mt-2`}
-              >
-                <Text className="text-white text-center font-poppins-bold">
-                  {isLoading ? "Changing..." : "Change PIN"}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          )}
-        </BlurView>
-
-        {/* Biometric Authentication Section */}
-        <BlurView
-          intensity={10}
-          tint="dark"
-          className="rounded-2xl px-6 py-4 mb-4"
-          style={{
-            backgroundColor: "rgba(10, 25, 50, 0.4)",
-            borderWidth: 1,
-            borderColor: "rgba(70, 130, 180, 0.25)",
-          }}
-        >
-          <View className="flex-row items-center justify-between">
-            <View className="flex-row items-center">
-              <BiometricIcon2
-                stroke={biometricInfo.isEnabled ? "#00c851" : "#b6ccd7"}
-              />
-              <View className="ml-3">
-                <Text className="text-white text-lg font-poppins-bold">
-                  Biometric Authentication
-                </Text>
-                <Text className="text-[#b6ccd7] text-sm font-poppins">
-                  {biometricInfo.isEnabled
-                    ? "Quick and secure login enabled"
-                    : biometricInfo.isSupported
-                      ? "Enable for quick login"
-                      : "Not available on this device"}
-                </Text>
-              </View>
-            </View>
-
-            {biometricInfo.isSupported && (
-              <TouchableOpacity
-                onPress={handleToggleBiometric}
-                disabled={isLoading}
-                className={`${biometricInfo.isEnabled ? "bg-[#e74c3c]" : "bg-[#00c851]"
-                  } rounded-lg px-4 ml-2 py-2 ${isLoading ? "opacity-50" : ""}`}
-              >
-                <Text className="text-white font-poppins-bold text-sm">
-                  {isLoading
-                    ? "..."
-                    : biometricInfo.isEnabled
-                      ? "Disable"
-                      : "Enable"}
-                </Text>
-              </TouchableOpacity>
-            )}
-          </View>
-
-          {biometricInfo.supportedTypes.length > 0 && (
-            <View className="mt-3 pt-3 border-t border-[#304c71]">
-              <Text className="text-[#b6ccd7] text-sm font-poppins mb-1">
-                Supported authentication types:
-              </Text>
-              <Text className="text-white text-sm font-poppins">
-                {biometricInfo.supportedTypes
-                  .map((type) => {
-                    switch (type) {
-                      case 1:
-                        return "Fingerprint";
-                      case 2:
-                        return "Face Recognition";
-                      case 3:
-                        return "Iris";
-                      default:
-                        return "Biometric";
-                    }
-                  })
-                  .join(", ")}
-              </Text>
-            </View>
-          )}
-        </BlurView>
-
-        {/* Danger Zone */}
-        <BlurView
-          intensity={10}
-          tint="dark"
-          className="rounded-2xl px-6 py-4 mb-8"
-          style={{
-            backgroundColor: "rgba(50, 10, 10, 0.4)",
-            borderWidth: 1,
-            borderColor: "rgba(220, 70, 70, 0.25)",
-          }}
-        >
-          <View className="flex-row items-center mb-3">
-            <TrashIcon stroke="#e74c3c" />
-            <Text className="text-[#e74c3c] text-lg font-poppins-bold ml-3">
-              Danger Zone
-            </Text>
-          </View>
-
-          <Text className="text-[#b6ccd7] text-sm font-poppins mb-4">
-            Permanently delete all your card data and account information. This
-            action cannot be undone.
-          </Text>
-
-          <TouchableOpacity
-            onPress={handleClearAllData}
-            disabled={isLoading}
-            className={`${isLoading ? "bg-gray-600" : "bg-[#e74c3c]"} rounded-lg py-3`}
-          >
-            <Text className="text-white text-center font-poppins-bold">
-              {isLoading ? "Processing..." : "Delete All Data"}
-            </Text>
-          </TouchableOpacity>
-        </BlurView>
-
-        {/* Back Button */}
-      </ScrollView>
-      <TouchableOpacity
-        onPress={() => navigation.goBack()}
-        className="bg-[#304c71] rounded-lg py-3  justify-center items-center mb-14"
-      >
-        <Text className="text-white text-center justify-center items-center font-poppins-bold">
-          Back to Profile
+      {/* Top bar: back + centered title, balanced by a same-width spacer */}
+      <View className="flex-row items-center justify-between px-5 pt-2 pb-3">
+        <BackButton onPress={() => navigation.goBack()} />
+        <Text maxFontSizeMultiplier={1.4} accessibilityRole="header" style={{ ...TYPE.title, color: "#ffffff" }}>
+          Security
         </Text>
-      </TouchableOpacity>
+        <View style={{ width: 44 }} />
+      </View>
 
-      {/* PIN Confirmation Modal */}
-      {showPinModal && (
-        <View
-          style={{
-            position: "absolute",
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: "rgba(0, 0, 0, 0.7)",
-            justifyContent: "center",
-            alignItems: "center",
-            zIndex: 1000,
-          }}
+      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
+        <ScrollView
+          contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 8, paddingBottom: 40 }}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
         >
-          <BlurView
-            intensity={15}
-            tint="dark"
-            className="rounded-2xl px-6 py-6 mx-4"
+          {/* Protection summary: one sentence of status, then the facts behind it */}
+          <View
             style={{
-              backgroundColor: "rgba(15, 35, 70, 0.8)",
+              borderRadius: 24,
+              overflow: "hidden",
               borderWidth: 1,
-              borderColor: "rgba(100, 150, 200, 0.3)",
-              minWidth: 300,
-              shadowColor: "#000",
-              shadowOffset: { width: 0, height: 10 },
-              shadowOpacity: 0.3,
-              shadowRadius: 20,
-              elevation: 10,
+              borderColor: "rgba(0,200,81,0.22)",
+              backgroundColor: SURFACE,
             }}
           >
-            <View className="items-center mb-6">
-              <View className="bg-[#e74c3c] rounded-full p-3 mb-3">
-                <LockIcon2 stroke="#ffffff" width={32} height={32} />
+            <Svg style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} width="100%" height="100%">
+              <Defs>
+                <LinearGradient id="secureWash" x1="0" y1="0" x2="0.9" y2="1">
+                  <Stop offset="0" stopColor={ACCENT} stopOpacity="0.16" />
+                  <Stop offset="0.6" stopColor={ACCENT} stopOpacity="0" />
+                </LinearGradient>
+              </Defs>
+              <Rect width="100%" height="100%" fill="url(#secureWash)" />
+            </Svg>
+
+            <View style={{ padding: 20 }}>
+              <View className="flex-row items-center" style={{ gap: 14 }}>
+                <View
+                  className="items-center justify-center rounded-full"
+                  style={{
+                    width: 52,
+                    height: 52,
+                    backgroundColor: "rgba(0,200,81,0.14)",
+                    borderWidth: 1,
+                    borderColor: "rgba(0,200,81,0.32)",
+                  }}
+                >
+                  <MaterialCommunityIcons name="shield-check" size={26} color={ACCENT} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text maxFontSizeMultiplier={1.4} accessibilityRole="header" style={{ ...TYPE.heading, color: "#ffffff" }}>
+                    {protectionTitle}
+                  </Text>
+                  {securityInfo.lastAccess ? (
+                    <Text maxFontSizeMultiplier={1.4} style={{ ...TYPE.caption, color: MUTED, marginTop: 2 }}>
+                      Last accessed {formatDate(securityInfo.lastAccess)}
+                    </Text>
+                  ) : null}
+                </View>
               </View>
-              <Text className="text-[#e74c3c] text-xl font-poppins-bold mb-2">
-                Confirm Deletion
-              </Text>
-              <Text className="text-[#b6ccd7] text-center font-poppins leading-5">
-                Enter your current PIN to permanently delete all data:
-              </Text>
+
+              <View style={{ height: 1, backgroundColor: HAIRLINE, marginVertical: 16 }} />
+
+              <View style={{ gap: 8 }}>
+                <StatusLine icon="dialpad" label="PIN lock" value="On" good />
+                <StatusLine
+                  icon="fingerprint"
+                  label="Biometric unlock"
+                  value={biometricInfo.isEnabled ? "On" : biometricInfo.isSupported ? "Off" : "Unavailable"}
+                  good={biometricInfo.isEnabled}
+                />
+                <StatusLine
+                  icon="key-outline"
+                  label="Key storage"
+                  value={securityInfo.encryptionLevel || "Checking"}
+                  good={hardwareKeys}
+                />
+              </View>
             </View>
+          </View>
 
-            <TextInput
-              placeholder="Enter your PIN"
-              placeholderTextColor="#8a9ba8"
-              value={confirmationPin}
-              onChangeText={setConfirmationPin}
-              secureTextEntry
-              keyboardType="numeric"
-              maxLength={6}
-              className="bg-[#1e2a40] border border-[#304c71] rounded-lg px-4 py-3 text-white font-poppins text-center text-lg mb-6"
-              autoFocus
-            />
+          <View style={{ marginTop: 32 }}>
+            <SectionLabel>Unlock</SectionLabel>
+            <Group>
+              <Row
+                icon="fingerprint"
+                iconColor={biometricInfo.isEnabled ? ACCENT : "#ffffff"}
+                title="Biometric unlock"
+                subtitle={biometricSubtitle}
+                onPress={handleToggleBiometric}
+                accessibilityRole="switch"
+                accessibilityState={{ checked: biometricInfo.isEnabled }}
+                trailing={
+                  busy === "biometric" ? (
+                    <ActivityIndicator size="small" color={MUTED} />
+                  ) : (
+                    <Switch
+                      value={biometricInfo.isEnabled}
+                      onValueChange={handleToggleBiometric}
+                      disabled={!biometricInfo.isSupported && !biometricInfo.isEnabled}
+                      trackColor={{ false: "rgba(255,255,255,0.16)", true: ACCENT }}
+                      thumbColor="#ffffff"
+                      importantForAccessibility="no-hide-descendants"
+                    />
+                  )
+                }
+              />
+              <Row
+                icon="dialpad"
+                title="Change PIN"
+                subtitle="Used to sign in and reveal card details"
+                onPress={toggleChangePinForm}
+                expanded={showChangePinForm}
+              />
+              {showChangePinForm && (
+                <View style={{ padding: 16, gap: 16 }}>
+                  <PinField
+                    label="Current PIN"
+                    value={currentPin}
+                    onChangeText={setCurrentPin}
+                    autoFocus
+                    returnKeyType="next"
+                    onSubmitEditing={() => newPinRef.current?.focus()}
+                  />
+                  <PinField
+                    inputRef={newPinRef}
+                    label="New PIN · 4–6 digits"
+                    value={newPin}
+                    onChangeText={(text) => {
+                      setNewPin(text);
+                      setNewPinDone(false);
+                    }}
+                    onBlur={() => setNewPinDone(newPin.length >= 4)}
+                    error={sameAsCurrent ? "Choose a PIN different from your current one" : null}
+                    returnKeyType="next"
+                    onSubmitEditing={() => confirmPinRef.current?.focus()}
+                  />
+                  <PinField
+                    inputRef={confirmPinRef}
+                    label="Confirm new PIN"
+                    value={confirmNewPin}
+                    onChangeText={setConfirmNewPin}
+                    error={mismatch ? "PINs don't match" : null}
+                    returnKeyType="done"
+                    onSubmitEditing={() => canSubmitPin && handleChangePIN()}
+                  />
+                  <Pressable
+                    onPress={handleChangePIN}
+                    disabled={!canSubmitPin || busy === "pin"}
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled: !canSubmitPin, busy: busy === "pin" }}
+                    android_ripple={{ color: "rgba(0,0,0,0.12)" }}
+                    style={{
+                      height: 52,
+                      borderRadius: 26,
+                      overflow: "hidden",
+                      flexDirection: "row",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 8,
+                      backgroundColor: canSubmitPin ? ACCENT : "rgba(255,255,255,0.06)",
+                    }}
+                  >
+                    {busy === "pin" && <ActivityIndicator size="small" color={CTA_INK} />}
+                    <Text maxFontSizeMultiplier={1.3} style={{ ...TYPE.button, color: canSubmitPin ? CTA_INK : PLACEHOLDER }}>
+                      {busy === "pin" ? "Updating PIN" : "Update PIN"}
+                    </Text>
+                  </Pressable>
+                </View>
+              )}
+            </Group>
+          </View>
 
-            <View className="flex-row gap-3">
-              <TouchableOpacity
-                onPress={() => {
-                  setShowPinModal(false);
-                  setConfirmationPin("");
-                }}
-                className="flex-1 bg-[#304c71] rounded-lg py-3"
-              >
-                <Text className="text-white text-center font-poppins-bold">
-                  Cancel
-                </Text>
-              </TouchableOpacity>
+          <View style={{ marginTop: 28 }}>
+            <SectionLabel>Data</SectionLabel>
+            <Group>
+              <Row
+                icon="delete-forever-outline"
+                title="Delete all data"
+                subtitle="Erase every card and your account from this device. This can't be undone."
+                onPress={handleClearAllData}
+                busy={busy === "delete"}
+                danger
+              />
+            </Group>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
 
-              <TouchableOpacity
-                onPress={handlePinConfirmation}
-                disabled={confirmationPin.length < 4}
-                className={`flex-1 rounded-lg py-3 ${confirmationPin.length < 4 ? "bg-[#555]" : "bg-[#e74c3c]"
-                  }`}
-              >
-                <Text className="text-white text-center font-poppins-bold">
-                  Delete All
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </BlurView>
-        </View>
-      )}
+      <InvalidModal
+        visible={showDisableBiometric}
+        onCancel={() => setShowDisableBiometric(false)}
+        onConfirm={disableBiometric}
+        title="Turn off biometric unlock?"
+        description="You'll need your PIN to sign in and reveal card details."
+        icon="fingerprint-off"
+        cancelText="Keep on"
+        confirmText="Turn off"
+      />
+
+      {/* One step, guarded by the PIN: proof of ownership is the confirmation */}
+      <InvalidModal
+        visible={showPinModal}
+        onCancel={() => {
+          setShowPinModal(false);
+          setConfirmationPin("");
+        }}
+        onConfirm={handlePinConfirmation}
+        title="Delete all data?"
+        description="Every card and your account will be permanently erased from this device. Enter your PIN to confirm."
+        icon="delete-forever-outline"
+        cancelText="Cancel"
+        confirmText="Delete all"
+        confirmDisabled={confirmationPin.length < 4}
+        destructive
+      >
+        <TextInput
+          value={confirmationPin}
+          onChangeText={(text) => setConfirmationPin(text.replace(/\D/g, ""))}
+          placeholder="••••"
+          placeholderTextColor={PLACEHOLDER}
+          accessibilityLabel="PIN"
+          secureTextEntry
+          autoFocus
+          keyboardType="number-pad"
+          maxLength={6}
+          cursorColor={ACCENT}
+          onSubmitEditing={() => confirmationPin.length >= 4 && handlePinConfirmation()}
+          className="rounded-[14px] px-4"
+          style={{
+            ...TYPE.dataInput,
+            letterSpacing: 8,
+            textAlign: "center",
+            color: "#ffffff",
+            minHeight: 52,
+            backgroundColor: SURFACE,
+            borderWidth: 1,
+            borderColor: HAIRLINE,
+          }}
+        />
+      </InvalidModal>
     </SafeAreaView>
   );
 };
