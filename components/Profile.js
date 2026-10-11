@@ -15,10 +15,11 @@ import { useFocusEffect } from "@react-navigation/native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import * as FileSystem from "expo-file-system/legacy";
+import { File } from "expo-file-system";
 import * as Sharing from "expo-sharing";
 import * as DocumentPicker from "expo-document-picker";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import SecureStorage from "../utils/SecureStorage";
+import SecureStorage, { BACKUP_PASSWORD_MIN } from "../utils/SecureStorage";
 import InvalidModal from "./InvalidModal";
 import { SectionLabel, Group, Row } from "./SettingsList";
 import { TYPE } from "../constants/typography";
@@ -38,6 +39,32 @@ const DANGER = "#e5484d";
 
 const AVATAR = 96;
 
+// Removes every backup copy left in cache: our share temp files and the picker's import copies
+const clearCachedBackups = async () => {
+  try {
+    const names = await FileSystem.readDirectoryAsync(FileSystem.cacheDirectory);
+    await Promise.all(
+      names
+        .filter((name) => name.startsWith("WalletMate_backup_"))
+        .map((name) => FileSystem.deleteAsync(FileSystem.cacheDirectory + name, { idempotent: true }))
+    );
+  } catch (error) {
+    // Best effort: the OS clears cache eventually
+  }
+};
+
+// PBKDF2 blocks the JS thread; yield one frame first so the spinner is visible
+const nextFrame = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+const passwordInputStyle = {
+  ...TYPE.input,
+  color: "#ffffff",
+  minHeight: 52,
+  backgroundColor: SURFACE,
+  borderWidth: 1,
+  borderColor: HAIRLINE,
+};
+
 const Profile = ({ navigation, route }) => {
   const { username, userPin } = route.params || {};
   const [profileImage, setProfileImage] = useState(null);
@@ -53,6 +80,13 @@ const Profile = ({ navigation, route }) => {
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [authPin, setAuthPin] = useState("");
   const [isAuthenticating, setIsAuthenticating] = useState(false);
+  // Backup password step, after the PIN check: "export" | "import" | null
+  const [passwordMode, setPasswordMode] = useState(null);
+  const [backupPassword, setBackupPassword] = useState("");
+  const [backupPasswordConfirm, setBackupPasswordConfirm] = useState("");
+  const [passwordError, setPasswordError] = useState(null);
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const [pendingPin, setPendingPin] = useState(null);
   const [biometricInfo, setBiometricInfo] = useState({
     isSupported: false,
     isEnabled: false,
@@ -219,7 +253,7 @@ const Profile = ({ navigation, route }) => {
       // Pick backup file
       const result = await DocumentPicker.getDocumentAsync({
         type: ["application/json", "*/*"],
-        copyToCacheDirectory: true, // ensure a file:// URI on Android
+        copyToCacheDirectory: false, // no plaintext copy left in cache; File reads content:// directly
       });
 
       if (result.canceled === true || result.type === "cancel") {
@@ -246,27 +280,9 @@ const Profile = ({ navigation, route }) => {
         return;
       }
 
-      // Read file content (handle Android content:// gracefully)
-      let fileContent;
-      try {
-        fileContent = await FileSystem.readAsStringAsync(fileUri, {
-          encoding: "utf8",
-        });
-      } catch (readError) {
-        if (
-          typeof fileUri === "string" &&
-          fileUri.startsWith("content://") &&
-          FileSystem.StorageAccessFramework &&
-          typeof FileSystem.StorageAccessFramework.readAsStringAsync ===
-          "function"
-        ) {
-          // Fallback for content:// URIs
-          fileContent =
-            await FileSystem.StorageAccessFramework.readAsStringAsync(fileUri);
-        } else {
-          throw readError;
-        }
-      }
+      // The new File API reads the picker's content:// URI directly; the legacy reader
+      // rejects it, and rejects the picker's cache copy in Expo Go ("isn't readable")
+      const fileContent = await new File(fileUri).text();
 
       // Basic validation of file content
       if (!fileContent || fileContent.trim().length === 0) {
@@ -321,6 +337,48 @@ const Profile = ({ navigation, route }) => {
     setIsAuthenticating(false);
   };
 
+  // Owner verified: every export and encrypted imports ask for the backup password next
+  const afterVerified = async (pin) => {
+    if (isImporting && !SecureStorage.isEncryptedBackup(selectedBackupContent)) {
+      await performImport(pin);
+      return;
+    }
+    setPendingPin(pin);
+    setPasswordMode(isImporting ? "import" : "export");
+  };
+
+  const closePasswordModal = () => {
+    setPasswordMode(null);
+    setBackupPassword("");
+    setBackupPasswordConfirm("");
+    setPasswordError(null);
+    setPendingPin(null);
+    setSelectedBackupContent(null);
+    setIsImporting(false);
+  };
+
+  const confirmBackupPassword = async () => {
+    if (passwordMode === "export" && backupPassword !== backupPasswordConfirm) {
+      setPasswordError("Passwords don't match.");
+      return;
+    }
+    setPasswordError(null);
+    setPasswordBusy(true);
+    await nextFrame();
+    try {
+      if (passwordMode === "export") {
+        const pin = pendingPin;
+        const password = backupPassword;
+        closePasswordModal();
+        await performExport(pin, password);
+      } else {
+        await performImport(pendingPin, backupPassword);
+      }
+    } finally {
+      setPasswordBusy(false);
+    }
+  };
+
   const authenticateForOperation = async () => {
     setIsAuthenticating(true);
 
@@ -343,11 +401,7 @@ const Profile = ({ navigation, route }) => {
       // PIN is valid, proceed with operation
       setShowAuthModal(false);
       setAuthPin("");
-      if (isImporting) {
-        await performImport(authPin);
-      } else {
-        await performExport(authPin);
-      }
+      await afterVerified(authPin);
     } catch (error) {
       console.error("Authentication error:", error);
       Alert.alert("Error", "Authentication failed. Please try again.");
@@ -371,11 +425,7 @@ const Profile = ({ navigation, route }) => {
       if (authenticatedPin) {
         setShowAuthModal(false);
         setAuthPin("");
-        if (isImporting) {
-          await performImport(authenticatedPin);
-        } else {
-          await performExport(authenticatedPin);
-        }
+        await afterVerified(authenticatedPin);
       }
     } catch (error) {
       Alert.alert(
@@ -387,7 +437,7 @@ const Profile = ({ navigation, route }) => {
     }
   };
 
-  const performExport = async (validatedPin) => {
+  const performExport = async (validatedPin, password) => {
     try {
       setWorking("export");
       // Get cards data for this user from encrypted storage
@@ -411,7 +461,7 @@ const Profile = ({ navigation, route }) => {
       };
 
       const portableBackup =
-        await SecureStorage.createPortableBackup(backupData);
+        await SecureStorage.createPortableBackup(backupData, password);
 
       const timestamp = new Date().toISOString().split("T")[0];
       const filename = `WalletMate_backup_${timestamp}.json`;
@@ -435,7 +485,7 @@ const Profile = ({ navigation, route }) => {
 
         Alert.alert(
           "Backup Ready",
-          `Your backup file (${filename}) is ready to save. Choose your preferred location in the share dialog. This file contains all your card data and can be imported into any CardApp account. Keep this file secure!`
+          `Your backup file (${filename}) is ready to save. It's encrypted with your backup password, and you'll need that password to import it.`
         );
       } else {
         // Fallback: Save to app's document directory
@@ -459,25 +509,21 @@ const Profile = ({ navigation, route }) => {
 
         Alert.alert(
           "Backup Saved",
-          `Your backup has been saved as ${filename} in the app's WalletMate_Backups folder. This file contains all your card data and can be imported into any CardApp account. Keep this file secure!`
+          `Your backup has been saved as ${filename} in the app's WalletMate_Backups folder. It's encrypted with your backup password, and you'll need that password to import it.`
         );
-      }
-
-      // Clean up temporary file
-      try {
-        await FileSystem.deleteAsync(tempFileUri, { idempotent: true });
-      } catch (cleanupError) {
-        console.log("Could not clean up temporary file:", cleanupError);
       }
     } catch (error) {
       console.error("Error creating backup:", error);
       Alert.alert("Export Error", `Failed to create backup: ${error.message}`);
     } finally {
+      // Runs on failure too, so no backup copy outlives the export
+      await clearCachedBackups();
       setWorking(null);
     }
   };
 
-  const performImport = async (validatedPin) => {
+  const performImport = async (validatedPin, password) => {
+    let retryPassword = false;
     try {
       setWorking("import");
 
@@ -487,9 +533,21 @@ const Profile = ({ navigation, route }) => {
       }
 
       // Restore data from backup (now user-agnostic)
-      const restoredData = await SecureStorage.restoreFromPortableBackup(
-        selectedBackupContent
-      );
+      let restoredData;
+      try {
+        restoredData = await SecureStorage.restoreFromPortableBackup(
+          selectedBackupContent,
+          password
+        );
+      } catch (error) {
+        if (error.message !== "Wrong backup password") throw error;
+        // Keep the file and the password sheet open for another try
+        retryPassword = true;
+        setPasswordError("Wrong backup password. Try again.");
+        setBackupPassword("");
+        return;
+      }
+      if (passwordMode) closePasswordModal();
 
       if (!restoredData || !restoredData.cards) {
         Alert.alert("Error", "Invalid backup file or failed to restore data.");
@@ -511,12 +569,17 @@ const Profile = ({ navigation, route }) => {
         currentCards = [];
       }
 
+      // Older backups are plain text; say so, since anyone holding that file can read the cards
+      const plainWarning = restoredData.metadata?.encrypted
+        ? ""
+        : "\n\nThis backup isn't encrypted. After importing, delete the file and export a new one.";
+
       // Show import options
       if (currentCards.length === 0) {
         // No existing cards, directly import
         Alert.alert(
           "Import Backup",
-          `Found ${restoredData.cards.length} card(s) in backup.\nNo existing cards found. Import all cards?`,
+          `Found ${restoredData.cards.length} card(s) in backup.\nNo existing cards found. Import all cards?${plainWarning}`,
           [
             {
               text: "Cancel",
@@ -533,7 +596,7 @@ const Profile = ({ navigation, route }) => {
         // Existing cards found, show merge/replace options
         Alert.alert(
           "Import Options",
-          `Found ${restoredData.cards.length} card(s) in backup.\nYou have ${currentCards.length} existing card(s).\nHow would you like to import them?`,
+          `Found ${restoredData.cards.length} card(s) in backup.\nYou have ${currentCards.length} existing card(s).\nHow would you like to import them?${plainWarning}`,
           [
             {
               text: "Cancel",
@@ -571,11 +634,14 @@ const Profile = ({ navigation, route }) => {
           "This is a legacy backup that requires the original PIN. Please use a newer backup or contact support.";
       }
 
+      if (passwordMode) closePasswordModal();
       Alert.alert("Import Failed", errorMessage);
     } finally {
       setWorking(null);
-      setSelectedBackupContent(null);
-      setIsImporting(false);
+      if (!retryPassword) {
+        setSelectedBackupContent(null);
+        setIsImporting(false);
+      }
     }
   };
 
@@ -885,6 +951,77 @@ const Profile = ({ navigation, route }) => {
             borderColor: HAIRLINE,
           }}
         />
+      </InvalidModal>
+
+      {/* Backup password: encrypts the exported file, and unlocks an encrypted one on import */}
+      <InvalidModal
+        visible={!!passwordMode}
+        onCancel={closePasswordModal}
+        onConfirm={confirmBackupPassword}
+        title={passwordMode === "export" ? "Set a backup password" : "Enter backup password"}
+        description={
+          passwordMode === "export"
+            ? `At least ${BACKUP_PASSWORD_MIN} characters. You'll need it to import this backup, and it can't be recovered.`
+            : "Enter the password this backup was exported with."
+        }
+        icon="file-lock-outline"
+        cancelText="Cancel"
+        confirmText={passwordMode === "export" ? "Export" : "Unlock"}
+        confirmDisabled={
+          passwordMode === "export"
+            ? backupPassword.length < BACKUP_PASSWORD_MIN || !backupPasswordConfirm
+            : !backupPassword
+        }
+        busy={passwordBusy}
+      >
+        <View style={{ gap: 12 }}>
+          <TextInput
+            value={backupPassword}
+            onChangeText={(text) => {
+              setBackupPassword(text);
+              setPasswordError(null);
+            }}
+            placeholder="Backup password"
+            placeholderTextColor={PLACEHOLDER}
+            accessibilityLabel="Backup password"
+            secureTextEntry
+            autoFocus
+            autoCapitalize="none"
+            autoCorrect={false}
+            autoComplete={passwordMode === "export" ? "new-password" : "password"}
+            cursorColor={ACCENT}
+            className="rounded-[14px] px-4"
+            style={passwordInputStyle}
+          />
+          {passwordMode === "export" ? (
+            <TextInput
+              value={backupPasswordConfirm}
+              onChangeText={(text) => {
+                setBackupPasswordConfirm(text);
+                setPasswordError(null);
+              }}
+              placeholder="Confirm password"
+              placeholderTextColor={PLACEHOLDER}
+              accessibilityLabel="Confirm backup password"
+              secureTextEntry
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="new-password"
+              cursorColor={ACCENT}
+              className="rounded-[14px] px-4"
+              style={passwordInputStyle}
+            />
+          ) : null}
+          {passwordError ? (
+            <Text
+              maxFontSizeMultiplier={1.3}
+              accessibilityLiveRegion="polite"
+              style={{ ...TYPE.caption, color: DANGER }}
+            >
+              {passwordError}
+            </Text>
+          ) : null}
+        </View>
       </InvalidModal>
 
       <InvalidModal

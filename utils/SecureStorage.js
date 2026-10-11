@@ -16,6 +16,11 @@ const ACCOUNT_CREATED_KEY = "account_created";
 const BIOMETRIC_ENABLED_PREFIX = "biometric_enabled_";
 const BIOMETRIC_USERNAME_KEY = "biometric_username";
 const PRIMARY_USERNAME_KEY = "primary_username";
+// shortcut: crypto-js PBKDF2 runs ~10k iterations/s on Hermes, so 20k keeps export/import near 2s;
+// raise it (the count is stored per file) if a native PBKDF2 ever lands in the app
+const BACKUP_KDF_ITERATIONS = 20000;
+export const BACKUP_PASSWORD_MIN = 10;
+const WRONG_BACKUP_PASSWORD = "Wrong backup password";
 
 class SecureStorage {
   constructor() {
@@ -703,22 +708,62 @@ class SecureStorage {
     }
   }
 
-  // Create portable backup that can be imported by any user
-  async createPortableBackup(backupData) {
+  // One PBKDF2 run, split into separate cipher and MAC keys so a wrong password fails the MAC check
+  deriveBackupKeys(password, salt, iterations) {
+    const master = CryptoJS.PBKDF2(password, salt, {
+      keySize: 256 / 32,
+      iterations,
+      hasher: CryptoJS.algo.SHA256,
+    });
+    return {
+      encKey: CryptoJS.HmacSHA256("enc", master),
+      macKey: CryptoJS.HmacSHA256("mac", master),
+    };
+  }
+
+  // MAC covers the KDF params too, so they can't be swapped without detection
+  backupMac(container, macKey) {
+    const signed = [container.version, container.kdf.iterations, container.kdf.salt, container.iv, container.data];
+    return CryptoJS.HmacSHA256(signed.join("."), macKey).toString();
+  }
+
+  isEncryptedBackup(backupContent) {
+    try {
+      return JSON.parse(backupContent).encrypted === true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  // Create portable backup that can be imported by any user, encrypted with a backup password
+  async createPortableBackup(backupData, password) {
+    if (!password || password.length < BACKUP_PASSWORD_MIN) {
+      throw new Error(`Backup password must be at least ${BACKUP_PASSWORD_MIN} characters`);
+    }
     try {
       const backupPayload = {
         ...backupData,
         integrity: CryptoJS.SHA256(JSON.stringify(backupData.cards)).toString(),
-        appVersion: "2.0.0",
+        appVersion: "3.0.0",
         isPortable: true,
       };
 
+      const salt = CryptoJS.lib.WordArray.random(16);
+      const iv = CryptoJS.lib.WordArray.random(16);
+      const { encKey, macKey } = this.deriveBackupKeys(password, salt, BACKUP_KDF_ITERATIONS);
+      const ciphertext = CryptoJS.AES.encrypt(JSON.stringify(backupPayload), encKey, { iv }).ciphertext;
+
       const backupContainer = {
         isCardAppBackup: true,
-        version: "2.0",
+        version: "3.0",
         isPortable: true,
-        data: backupPayload,
+        encrypted: true,
+        kdf: { name: "PBKDF2-SHA256", iterations: BACKUP_KDF_ITERATIONS, salt: salt.toString() },
+        cipher: "AES-256-CBC",
+        iv: iv.toString(),
+        data: ciphertext.toString(CryptoJS.enc.Base64),
       };
+      backupContainer.mac = this.backupMac(backupContainer, macKey);
 
       return JSON.stringify(backupContainer, null, 2);
     } catch (error) {
@@ -727,8 +772,29 @@ class SecureStorage {
     }
   }
 
+  decryptBackup(backupContainer, password) {
+    const { kdf, iv, data, mac } = backupContainer;
+    if (!kdf || !iv || !data || !mac) {
+      throw new Error("Backup file missing data");
+    }
+    const { encKey, macKey } = this.deriveBackupKeys(
+      password || "",
+      CryptoJS.enc.Hex.parse(kdf.salt),
+      kdf.iterations
+    );
+    if (this.backupMac(backupContainer, macKey) !== mac) {
+      throw new Error(WRONG_BACKUP_PASSWORD);
+    }
+    const plain = CryptoJS.AES.decrypt(
+      { ciphertext: CryptoJS.enc.Base64.parse(data) },
+      encKey,
+      { iv: CryptoJS.enc.Hex.parse(iv) }
+    );
+    return JSON.parse(plain.toString(CryptoJS.enc.Utf8));
+  }
+
   // Restore data from portable backup
-  async restoreFromPortableBackup(backupContent) {
+  async restoreFromPortableBackup(backupContent, password) {
     try {
       let backupContainer;
       try {
@@ -750,8 +816,12 @@ class SecureStorage {
         );
       }
 
-      if (backupContainer.version === "2.0" && backupContainer.isPortable) {
-        const backupData = backupContainer.data;
+      const encrypted = backupContainer.version === "3.0" && backupContainer.encrypted === true;
+      // 2.0 backups are plain JSON; still readable so older backup files keep working
+      if (encrypted || (backupContainer.version === "2.0" && backupContainer.isPortable)) {
+        const backupData = encrypted
+          ? this.decryptBackup(backupContainer, password)
+          : backupContainer.data;
 
         if (!backupData) {
           throw new Error("Backup file missing data");
@@ -785,12 +855,16 @@ class SecureStorage {
             cardsCount: backupData.cardsCount || backupData.cards.length,
             appVersion: backupData.appVersion || "2.0.0",
             isPortable: true,
+            encrypted,
           },
         };
       }
 
       throw new Error(`Unsupported backup version: ${backupContainer.version}`);
     } catch (error) {
+      if (error.message === WRONG_BACKUP_PASSWORD) {
+        throw error; // expected user error, the caller asks again
+      }
       console.error("Error restoring from portable backup:", error);
 
       if (error.message.includes("legacy backup")) {
