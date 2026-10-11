@@ -814,6 +814,8 @@ const LoginScreen = ({ navigation }) => {
         onCancel={goHomeAfterSetup}
         onConfirm={enableBiometric}
         busy={biometricBusy}
+        // Opens right after the final PIN digit, over the keypad and Create account button
+        backdropDismiss={false}
       />
     </SafeAreaView>
   );

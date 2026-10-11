@@ -59,6 +59,7 @@ const AppModal = ({
   confirmIcon,
   confirmDisabled = false,
   busy = false,
+  backdropDismiss = true,
   children,
 }) => {
   const handleCancel = onCancel || onClose;
@@ -67,6 +68,8 @@ const AppModal = ({
   const badgeIcon = icon || (destructive ? "trash-can-outline" : null);
   // Never dismiss mid-action; otherwise backdrop and back button both mean the safe choice
   const dismiss = busy ? undefined : handleCancel;
+  // Some modals open where the user's finger already is; a stray backdrop tap shouldn't answer them
+  const backdropPress = backdropDismiss ? dismiss : undefined;
 
   return (
     <Modal
@@ -78,7 +81,7 @@ const AppModal = ({
     >
       <View className="flex-1 justify-center items-center px-6">
         <Pressable
-          onPress={dismiss}
+          onPress={backdropPress}
           accessible={false}
           style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, backgroundColor: "rgba(5,5,20,0.78)" }}
         />
