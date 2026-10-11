@@ -378,7 +378,6 @@ const Profile = ({ navigation, route }) => {
         }
       }
     } catch (error) {
-      console.error("Biometric authentication failed:", error);
       Alert.alert(
         "Biometric Authentication Failed",
         "Please use your PIN instead."

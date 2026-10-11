@@ -433,6 +433,11 @@ const Home = ({ navigation, route }) => {
         setPinPromptVisible(true);
       }
     } catch (error) {
+      // Cancelled or not recognised: the card just stays masked, so a toast is enough
+      if (error?.message?.includes("Biometric authentication failed")) {
+        showToast("Not verified. Card stays hidden");
+        return;
+      }
       Alert.alert(
         "Biometric authentication",
         error?.message || "Unable to verify biometrics."

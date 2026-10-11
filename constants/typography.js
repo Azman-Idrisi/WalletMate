@@ -22,6 +22,7 @@ export const TYPE = {
   cardValue: { fontFamily: "GeistMono-Medium", fontSize: 14, letterSpacing: 1.2 },
   button: { fontFamily: "Sora-SemiBold", fontSize: 16, letterSpacing: 0.4 },
   secondary: { fontFamily: "Sora-Medium", fontSize: 15 },
+  keypad: { fontFamily: "Sora-Regular", fontSize: 28, letterSpacing: -0.5 },
 };
 
 // Card-face text sits on unknown colors and images; a soft shadow keeps it legible on all of them

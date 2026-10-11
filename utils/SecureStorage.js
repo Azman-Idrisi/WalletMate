@@ -1038,7 +1038,7 @@ class SecureStorage {
 
       throw new Error("Could not retrieve authentication data");
     } catch (error) {
-      console.error("Error authenticating with biometrics:", error);
+      // Callers show the outcome; a cancelled prompt is expected, not an app error worth logging
       throw error;
     }
   }
